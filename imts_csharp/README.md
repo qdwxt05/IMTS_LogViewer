@@ -1,5 +1,7 @@
 # IMTS 磁驱日志分析器 · C# 完整版
 
+[逐版更新日志](更新日志.md)
+
 ## 开始使用
 
 1. 完整解压 Windows x64 多文件包，双击 `IMTS.LogWorkbench.exe`。不要只复制 EXE；无需单独安装 .NET 或 Python。
@@ -39,3 +41,5 @@ python -B imts_csharp/Checks/compare_plot_perf.py $sample
 dotnet publish imts_csharp/Desktop/Desktop.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=false -p:DebugType=none -p:DebugSymbols=false -o imts_csharp/artifacts/win-x64-full
 Copy-Item imts_csharp/Desktop/Start-Safe.cmd, imts_csharp/Desktop/IMTS_HostDiag.cmd -Destination imts_csharp/artifacts/win-x64-full
 ```
+
+发布新版本前，先在 `更新日志.md` 顶部追加该版本记录。`dotnet publish` 会自动把这份累计日志放进发布目录。压缩整个发布目录，ZIP 内顶层文件夹与 ZIP 文件名（去掉 `.zip`）一致，例如 `IMTS-CS-V1.0.8`。发包前检查 `更新日志.md` 与 `IMTS.LogWorkbench.exe` 在同一层。

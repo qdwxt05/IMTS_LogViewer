@@ -16,6 +16,7 @@
     <Using Remove="System.Windows.Forms"/>
     <Using Remove="System.Drawing"/>
     <Resource Include="../../1.ico" Link="1.ico"/>
+    <None Include="../更新日志.md" Link="更新日志.md" CopyToPublishDirectory="Always"/>
     <ProjectReference Include="../Core/Core.csproj"/>
   </ItemGroup>
 </Project>
