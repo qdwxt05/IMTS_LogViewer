@@ -1,0 +1,166 @@
+using System.ComponentModel;
+using System.Collections.ObjectModel;
+using System.Globalization;
+using System.Text;
+namespace Imts;
+
+public record BindingSlot(Field Id, Field Value,int PresenceOffset=0,int PresenceLength=0);
+public record Signal(string Key,string Label,string Category,Field Field,short? DeviceId=null,BindingSlot[]? Slots=null) {
+    internal double Read(ReadOnlySpan<byte> row) {
+        if(Slots is null)return Field.Read(row);
+        foreach(var slot in Slots)if(slot.Id.Read(row)==DeviceId&&
+            (slot.PresenceLength==0||row.Slice(slot.PresenceOffset,slot.PresenceLength).ContainsAnyExcept((byte)0)))return slot.Value.Read(row);
+        return double.NaN;
+    }
+}
+public sealed class MonitorItem(Signal signal,int color):INotifyPropertyChanged {
+    public Signal Signal {get;}=signal;
+    public int Color {get;}=color;
+    public string? CustomColor {get;private set;}
+    public void SetColor(string? color){CustomColor=color;PropertyChanged?.Invoke(this,new(nameof(CustomColor)));}
+    public string Label=>Signal.Label;
+    bool shown=true;
+    public bool Shown {get=>shown;set{if(shown==value)return;shown=value;PropertyChanged?.Invoke(this,new(nameof(Shown)));}}
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+public sealed class MonitorPanel(string name,string? group=null):INotifyPropertyChanged {
+    public string? Group {get;}=group;
+    public string Name {get;private set;}=name;
+    public void Rename(string name){Name=name;PropertyChanged?.Invoke(this,new(nameof(Name)));}
+    public ObservableCollection<MonitorItem> Items {get;}=[];
+    bool batching;
+    public bool? AllShown=>Items.Count==0 || !Items.Any(i=>i.Shown)?false:Items.All(i=>i.Shown)?true:null;
+    public bool Add(Signal sig) {
+        if(Items.Any(i=>i.Signal.Key==sig.Key))return false;
+        var item=new MonitorItem(sig,Items.Count);
+        item.PropertyChanged+=ItemChanged; Items.Add(item); Changed(); return true;
+    }
+    public bool Remove(MonitorItem item) {
+        if(!Items.Remove(item))return false;
+        item.PropertyChanged-=ItemChanged;Changed();return true;
+    }
+    void ItemChanged(object? sender,PropertyChangedEventArgs e){if(!batching)Changed();}
+    public void SetAll(bool shown) {
+        batching=true;
+        try {foreach(var item in Items)item.Shown=shown;}
+        finally {batching=false;}
+        Changed();
+    }
+    void Changed()=>PropertyChanged?.Invoke(this,new(nameof(AllShown)));
+    public event PropertyChangedEventHandler? PropertyChanged;
+}
+public sealed class TrendWindow {
+    public double First{get;} public double Last{get;} public double Lo{get;private set;} public double Hi{get;private set;}
+    public double Span=>Hi-Lo; public double Cursor{get;private set;}
+    public TrendWindow(double first,double last,double cursor) {First=first;Last=Math.Max(first+1,last);Lo=First;Hi=Last;Move(cursor);}
+    public void Set(double lo,double span){span=Math.Clamp(span,1,Last-First);Lo=Math.Clamp(lo,First,Last-span);Hi=Lo+span;Move(Cursor);}
+    public void Scroll(double sx){ if(sx<Lo)Set(sx,Span);else if(sx>Hi)Set(sx-Span,Span);Move(sx); }
+    public void Move(double sx)=>Cursor=Math.Clamp(sx,Lo,Hi);
+    public void Zoom(double fraction,double factor){double anchor=Lo+Span*fraction;double length=Math.Clamp(Span*factor,1,Last-First);Set(anchor-length*fraction,length);}
+}
+public sealed record DataBlock(Piece Piece,long Start,uint[] Seconds,uint[] Millis,Dictionary<string,double[]> Values) {public long End=>Start+Piece.Count-1; public Dictionary<string,Lazy<TraceIndex>> Index {get;}=Values.ToDictionary(kv=>kv.Key,kv=>new Lazy<TraceIndex>(()=>new TraceIndex(kv.Value)));}
+public sealed record Sample(DataBlock Block,int Index) {
+    public string Name=>Block.Piece.Name;
+    public int Row=>Block.Piece.First+Index;
+    public int Sequence=>Block.Piece.StartSeq+Index;
+    public long X=>Block.Start+Index;
+    public double Value(Signal s)=>Block.Values.TryGetValue(s.Key,out var a)?a[Index]:double.NaN;
+}
+public sealed class DataView {
+    public bool Snapshot{get;private init;} public int? Period{get;private init;}
+    public double EpochMs{get;private init;}
+    public DataBlock[] Blocks{get;private init;}=[];
+    public long Lo=>Blocks.Length==0?0:Blocks.Min(b=>b.Start);
+    public long Hi=>Blocks.Length==0?1:Blocks.Max(b=>b.End);
+    public static Piece[] Source(LogCatalog c,string? name,int? pieceId=null) {
+        var pieces=c.Pieces.Where(p=>p.Valid&&(pieceId.HasValue?p.Id==pieceId:name is null?!p.Snapshot:p.Name.Equals(name,StringComparison.OrdinalIgnoreCase))).ToArray();
+        return pieces.Length>0 && pieces[0].Snapshot?[pieces.MaxBy(p=>p.Last)!]:pieces;
+    }
+    public static DataView Build(LogCatalog c,string? name,IEnumerable<Signal> requested,CancellationToken token=default,int? pieceId=null,DataView? reuse=null,bool compactConstants=false) {
+        var fields=requested.DistinctBy(s=>s.Key).ToArray();var pieces=Source(c,name,pieceId); var snapshot=pieces.Length>0&&pieces[0].Snapshot;
+        long epoch=pieces.Length==0||snapshot?0:pieces.Min(p=>(long)p.OriginTime)*1000;
+        string? previous=null; byte[] data=[]; List<DataBlock> blocks=[]; Dictionary<string,long> origins=[]; long next=0;
+        var cached=reuse?.Blocks.ToDictionary(b=>b.Piece.Id);
+        // Inspection often includes many inactive slots. Share the exact constant data and index rather than storing each copy.
+        Dictionary<(int Count,long Bits),(double[] Data,Lazy<TraceIndex> Index)> constants=[];
+        foreach(var p in pieces) {
+            token.ThrowIfCancellationRequested();
+            DataBlock? prior=null;
+            if(cached?.TryGetValue(p.Id,out var old)==true&&ReferenceEquals(p,old.Piece))prior=old;
+            uint[] sec=prior?.Seconds??new uint[p.Count],ms=prior?.Millis??new uint[p.Count];
+            var values=new Dictionary<string,double[]>(fields.Length);var missing=new List<(Signal Signal,double[] Values)>();
+            foreach(var f in fields) {
+                if(prior?.Values.TryGetValue(f.Key,out var existing)==true)values.Add(f.Key,existing);
+                else {var a=new double[p.Count];values.Add(f.Key,a);missing.Add((f,a));}
+            }
+            if(prior is null||missing.Count>0){
+                if(previous!=p.Path){data=c.Verified(p.Path);previous=p.Path;}
+                var work=missing.ToArray();int offset=(p.First-1)*Layout.Size;
+                for(int i=0;i<p.Count;i++,offset+=Layout.Size) {
+                    if((i&1023)==0)token.ThrowIfCancellationRequested();
+                    var row=data.AsSpan(offset,Layout.Size);if(prior is null){sec[i]=Layout.Seconds(row);ms[i]=Layout.Millis(row);}
+                    foreach(var (signal,a) in work){double value=signal.Read(row);a[i]=double.IsFinite(value)?value:double.NaN;}
+                }
+            }
+            long delta=(long)p.StartSeq-p.OriginSequence;
+            long start;
+            if(snapshot)start=(long)p.StartSeq-p.EndSeq;
+            else if(c.Period is int step)start=(p.OriginTime*1000L-epoch)/step+delta;
+            else {if(!origins.TryGetValue(p.Group,out var origin))origins[p.Group]=origin=next-delta;start=origin+delta;next=Math.Max(next,start+p.Count+1);}
+            var shared=new Dictionary<string,Lazy<TraceIndex>>();
+            if(compactConstants)foreach(var (key,a) in values.ToArray()){
+                token.ThrowIfCancellationRequested();
+                if(a.Length==0)continue;
+                long first=BitConverter.DoubleToInt64Bits(a[0]);bool constant=true;
+                for(int i=1;i<a.Length;i++)if(BitConverter.DoubleToInt64Bits(a[i])!=first){constant=false;break;}
+                if(!constant)continue;
+                var entry=(a.Length,first);
+                if(!constants.TryGetValue(entry,out var pool)){
+                    // Bound the interning cache for traces with a different constant on every piece.
+                    if(constants.Count>=4096)continue;
+                    constants[entry]=pool=(a,new Lazy<TraceIndex>(()=>new TraceIndex(a)));
+                }
+                values[key]=pool.Data;shared[key]=pool.Index;
+            }
+            var block=new DataBlock(p,start,sec,ms,values);
+            foreach(var (key,index) in shared)block.Index[key]=index;
+            if(prior is not null)foreach(var (key,index) in prior.Index)if(values.ContainsKey(key))block.Index[key]=index;
+            blocks.Add(block);
+        }
+        return new(){Snapshot=snapshot,Period=c.Period,EpochMs=epoch,Blocks=[..blocks.OrderBy(b=>b.Start).ThenBy(b=>b.Piece.Id)]};
+    }
+    public Sample? Find(double x) {
+        var tick=(long)Math.Round(x,MidpointRounding.AwayFromZero); Sample? hit=null;
+        foreach(var b in Blocks)if(tick>=b.Start&&tick<=b.End){if(hit is not null)return hit;hit=new(b,(int)(tick-b.Start));}
+        return hit;
+    }
+    public string Time(double units,bool full=false) {
+        var culture=CultureInfo.InvariantCulture;
+        if(Period is not int p)return units.ToString("0",culture);
+        if(Snapshot)return (units*p/1000).ToString("0.000",culture)+" s";
+        var time=DateTime.UnixEpoch.AddMilliseconds(EpochMs+units*p);
+        return time.ToString(full?"yyyy-MM-dd HH:mm:ss.fff":"HH:mm:ss.fff",culture);
+    }
+    public (int First,int Last) Slice(DataBlock b,double lo,double hi)=>(Math.Max(0,(int)Math.Ceiling(lo-b.Start)),Math.Min(b.Piece.Count-1,(int)Math.Floor(hi-b.Start)));
+    public int WriteCsv(string path,IEnumerable<Signal> selected,double lo,double hi) {
+        if(!string.Equals(Path.GetExtension(path),".csv",StringComparison.OrdinalIgnoreCase))throw new ArgumentException("请选择 .csv 文件。");
+        var signals=selected.DistinctBy(s=>s.Key).ToArray();int count=0;
+        using var stream=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
+        using var writer=new StreamWriter(stream,new UTF8Encoding(true));
+        void Line(IEnumerable<string> values)=>writer.WriteLine(string.Join(',',values.Select(s=>s.IndexOfAny([',','"','\r','\n'])<0?s:"\""+s.Replace("\"","\"\"")+"\"")));
+        Line(new[]{"文件名","物理行号","PLC本地秒时间","nMs(原始)","nSeq","连续段",Period.HasValue?Snapshot?"相对末行毫秒":"段内估算毫秒":"段内采样序数","文件片段"}.Concat(signals.Select(s=>$"{s.Label} ({s.Field.Name})")));
+        foreach(var b in Blocks) {
+            var (first,last)=Slice(b,lo,hi);var p=b.Piece;
+            for(int i=first;i<=last;i++) {
+                string F(double n)=>double.IsFinite(n)?n.ToString("R",CultureInfo.InvariantCulture):"";
+                long seq=(long)p.StartSeq+i;long x=(seq-(Snapshot?p.EndSeq:p.OriginSequence))*(Period??1);
+                Line(new[]{p.Name,F(p.First+i),Layout.LocalTime(b.Seconds[i]),F(b.Millis[i]),F(seq),p.Group,F(x),F(p.Id)}.Concat(signals.Select(s=>F(b.Values[s.Key][i]))));count++;
+            }
+        }
+        return count;
+    }
+}
+
+
+
+

@@ -1,0 +1,1 @@
+<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings><TargetFramework>net8.0</TargetFramework><EnableDefaultEmbeddedResourceItems>false</EnableDefaultEmbeddedResourceItems></PropertyGroup><ItemGroup><EmbeddedResource Include="layout.tsv" /></ItemGroup></Project>

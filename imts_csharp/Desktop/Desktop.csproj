@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <OutputType>WinExe</OutputType>
+    <StartupObject>Imts.Desktop.DesktopEntry</StartupObject>
+    <Version>1.0.8</Version>
+    <Product>IMTS 磁驱日志分析器</Product>
+    <AssemblyName>IMTS.LogWorkbench</AssemblyName>
+    <UseWPF>true</UseWPF>
+    <UseWindowsForms>true</UseWindowsForms>
+    <ApplicationIcon>../../1.ico</ApplicationIcon>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms"/>
+    <Using Remove="System.Drawing"/>
+    <Resource Include="../../1.ico" Link="1.ico"/>
+    <ProjectReference Include="../Core/Core.csproj"/>
+  </ItemGroup>
+</Project>
+
+

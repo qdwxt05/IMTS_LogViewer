@@ -1,0 +1,18 @@
+# Local sample data and packaged releases
+/[Ll]ogs/
+/[Ll]ogs_old/
+/发布/
+/release-rebuild/
+
+# Generated Python/.NET files
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+.vs/
+*.exe
+*.lnk
+
+# Local display settings and diagnostics
+/IMTS_*.json
+/IMTS_*.log

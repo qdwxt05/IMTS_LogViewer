@@ -1,0 +1,64 @@
+using Imts;
+
+static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
+if (args.Length == 0) throw new ArgumentException("Supply comparison rows as a TSV file.");
+if(args[0]=="--total"){
+    var catalog=LogCatalog.Open(args[1]);
+    int? id=args.Length<4?null:int.Parse(args[3]);
+    var count=TotalCsv.Write(args[2],catalog,id);
+    int expected=catalog.Pieces.Where(p=>p.Valid&&(id.HasValue?p.Id==id:!p.Snapshot)).Sum(p=>p.Count);
+    Check(count==expected,"total CSV selected scope");
+    try{TotalCsv.Write(args[2],catalog,id);throw new Exception("total CSV overwrote a file");}catch(IOException){}
+    Console.WriteLine($"PASS: total CSV {count:N0} rows, {catalog.Period?.ToString()??"unknown"} ms");return;
+}
+Check(Layout.Fields.Length == 442 && Layout.Fields[1].Offset == 20, "verified schema");
+var panel = new MonitorPanel("A"); var other = new MonitorPanel("B");
+var a = new Signal("a", "位置", "PDO", Layout.Fields[1]);
+var b = new Signal("b", "速度", "PDO", Layout.Fields[2]);
+Check(panel.Add(a) && panel.Add(b) && !panel.Add(a), "add/select/deduplicate");
+other.Add(b); panel.Items[0].Shown = false;
+Check(panel.AllShown is null, "parent mixed");
+panel.SetAll(false);
+Check(panel.AllShown == false && panel.Items.Count == 2 && other.Items[0].Shown, "clear every child, keep members, isolate other panel");
+panel.Items[1].Shown = true;
+Check(panel.AllShown is null, "one child restored");
+panel.SetAll(true); Check(panel.AllShown == true, "recheck selects all");
+var range = new TrendWindow(0, 1500, 900);
+range.Zoom(.4,.68); Check(Math.Abs(range.Lo-192)<1e-6 && Math.Abs(range.Span-1020)<1e-6,"wheel anchor");
+range.Set(345,range.Span); Check(range.Cursor==900,"pan preserves cursor");
+range.Move(840); Check(range.Lo==345 && range.Cursor==840,"cursor does not pan");
+var rawTrace=Enumerable.Range(0,180).Select(i=>(double)i).ToArray();
+rawTrace[42]=-900;rawTrace[83]=900;rawTrace[89]=double.NaN;
+var index=new TraceIndex(rawTrace);
+Check(index.Range(2,122)==(42,83)&&index.Runs.SequenceEqual(new[]{(0,88),(90,179)}),"indexed extrema and real gap");
+var lines = File.ReadAllLines(args[0]);
+foreach (var line in lines) {
+    var x = line.Split('\t'); var c = LogCatalog.Open(x[0]);
+    var sig = new Signal("pdo", "PDO", "PDO", Layout.Fields[1]);
+    var view = DataView.Build(c, x[0].EndsWith(".txt",StringComparison.OrdinalIgnoreCase) ? Path.GetFileName(x[0]) : null, new[]{sig});
+    Check((c.Period?.ToString() ?? "-") == x[1], $"period {x[0]}: {c.Period}");
+    Check(c.Pieces.Sum(p=>p.Valid?p.Count:0).ToString()==x[2], $"valid rows {x[0]}");
+    Check(c.Pieces.Count(p=>p.Valid).ToString()==x[3], $"pieces {x[0]}");
+    Check(view.Blocks.Sum(b=>b.Piece.Count).ToString()==x[4], $"trend rows {x[0]}");
+    Check(view.Blocks.Sum(b=>b.Values[sig.Key].Sum()).ToString("F0",System.Globalization.CultureInfo.InvariantCulture)==x[5], $"PDO values {x[0]}");
+    Check(c.Issues.Count(i=>i.Code=="NON_BINARY_IO_VALUE").ToString()==x[6], $"raw IO warnings {x[0]}");
+    var hit = view.Find(view.Hi);
+    Check(hit is not null && hit.Row==x[7].Split(':')[1].ToInt() && hit.Sequence==x[7].Split(':')[2].ToInt() && hit.Name==x[7].Split(':')[0], "source row / sequence at end");
+    if(x[0].EndsWith("log_4.txt",StringComparison.OrdinalIgnoreCase)) {
+        Check(view.Snapshot&&view.Hi==0&&SignalDirectory.Build(c,Path.GetFileName(x[0])).Any(s=>s.Label.Contains("入口 0")&&s.Field.Name.EndsWith("nImportID")),"terminal snapshot and active slot 0 retained");
+        var temp=Path.Combine(Path.GetTempPath(),$"imts-check-{Guid.NewGuid():N}.csv");
+        try {
+            Check(view.WriteCsv(temp,new[]{sig},-2,0)==3,"window CSV exact sample count");
+            Check(File.ReadAllBytes(temp).AsSpan().StartsWith(new byte[]{239,187,191}),"CSV BOM");
+            var csv=File.ReadAllLines(temp);
+            Check(csv.Length==4&&csv[^1].Contains($",{hit!.Row},")&&csv[^1].Contains($",{hit.Sequence},"),"CSV source row and nSeq");
+            try {view.WriteCsv(temp,new[]{sig},-2,0);throw new Exception("CSV overwrote existing file");}catch(IOException){}
+        } finally {if(File.Exists(temp))File.Delete(temp);}
+    }
+    Console.WriteLine($"OK {Path.GetFileName(x[0])}: {c.Period?.ToString()??"?"} ms, {x[2]} valid, {x[4]} trend");
+}
+Console.WriteLine($"PASS: {lines.Length} Python parity fixtures + monitor/window checks");
+static class Ext { public static int ToInt(this string value)=>int.Parse(value,System.Globalization.CultureInfo.InvariantCulture); }
+
+
+
