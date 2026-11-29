@@ -32,6 +32,34 @@ class CustomPanelTests(TestCase):
         tree.event_generate('<ButtonRelease-1>', x=x, y=y)
         root.update()
 
+    def test_custom_ruler_uses_member_table_and_series_color(self):
+        with TemporaryDirectory() as folder:
+            root, ui = self.open(Path(folder))
+            ui.custom_mode.set(True)
+            ui.toggle_custom()
+            editor = ui.editor
+            panel = editor.selected
+            key = 'pdo:0:0'
+            editor.add_keys({key})
+            gui.InterfaceTests.wait_for(root, lambda: ui.view and not ui.busy
+                                       and tuple(c.key for c in ui.view.channels) == (key,))
+            tree = editor.members
+            row = f'panel:{panel.id}:{key}'
+            self.assertFalse(ui.legend_box.winfo_ismapped())
+            self.assertEqual(tree.cget('columns'), ('value', 'color'))
+            self.assertEqual([tree.heading(col, 'text') for col in ('#0', 'value', 'color')], ['曲线', '值', '颜色'])
+            ui.trend.set_ruler(ui.view.bounds[0])
+            self.assertEqual(tree.set(row, 'value'), app.m.number(ui.trend.marker.values[0]))
+            self.assertIn('nSeq=', editor.sample_label.cget('text'))
+            with patch('log_csv_tool.viewer_panels.colorchooser.askcolor', return_value=((34, 85, 170), '#2255aa')):
+                editor.choose_color(row)
+            tags = tree.item(row, 'tags')
+            self.assertEqual(str(tree.tag_configure(tags[0], 'foreground')), '#2255aa')
+            ui.custom_mode.set(False)
+            ui.toggle_custom()
+            root.update()
+            self.assertTrue(ui.legend_box.winfo_ismapped())
+
     def test_new_chart_controls_use_real_mouse_and_keyboard(self):
         with TemporaryDirectory() as folder:
             root, ui = self.open(Path(folder))
@@ -97,12 +125,12 @@ class CustomPanelTests(TestCase):
             tree.event_generate('<Delete>')
             self.assertEqual(tree.get_children(), (a,))
             vertical = ui.plot_split
-            height = ui.details.winfo_height()
+            height = ui.event_bottom.winfo_height()
             self.assertLess(ui.plot_tools.winfo_rooty() + ui.plot_tools.winfo_height(),
                             ui.trend.canvas.winfo_rooty())
             vertical.sashpos(0, vertical.sashpos(0)-65)
             root.update()
-            self.assertGreater(ui.details.winfo_height(),height+45)
+            self.assertGreater(ui.event_bottom.winfo_height(),height+45)
 
     def test_canvas_title_drag_scrolls_without_pointer_motion(self):
         with TemporaryDirectory() as folder:
@@ -317,9 +345,10 @@ class CustomPanelTests(TestCase):
             self.assertEqual(split.panes(), before)
             self.assertEqual(split.sashpos(0), width)
             self.assertEqual(str(ui.editor.master), before[0])
-            self.assertEqual(str(ui.plot_split.master), before[1])
+            self.assertEqual(str(ui.event_split.master), before[1])
+            self.assertIs(ui.plot_split.master, ui.event_split)
             self.assertIs(ui.trend.master, ui.plot_split)
-            self.assertIs(ui.details.master, ui.plot_split)
+            self.assertIs(ui.event_bottom.master, ui.plot_split)
             self.assertTrue(ui.editor.winfo_ismapped())
             self.assertFalse(ui.controls.winfo_ismapped())
             ui.editor.toggle_picker()

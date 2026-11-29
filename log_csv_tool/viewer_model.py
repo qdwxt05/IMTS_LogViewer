@@ -7,7 +7,7 @@ import struct
 from array import array
 from collections import Counter
 from dataclasses import dataclass, field
-from itertools import groupby
+from itertools import groupby, repeat
 from pathlib import Path
 from typing import Callable
 
@@ -31,6 +31,7 @@ class Channel:
     group: str
     discrete: bool = False
     selector: tuple[str, int] | None = None
+    require_payload: bool = False
 
 
 PDO = tuple(Channel(f'pdo:{bank}:{i}', f'线体 {bank + 1} · PDO[{i}]',
@@ -160,12 +161,21 @@ def _id_reader():
 
 _ID_READER, _ID_COLUMNS = _id_reader()
 _PDO_FIELD_KEYS = {f'line{b*3}_pdo{i:02d}': f'pdo:{b}:{i}' for b in range(2) for i in range(30)}
+_IO_PREFIXES = tuple(key.partition('_')[0] for key in _IO_ID_KEYS)
+_IO_BOUNDS = {prefix: (min(off for key, (off, _) in FIELDS.items() if key.startswith(prefix + '_')), 14)
+              for prefix in _IO_PREFIXES}
+_ZERO_STATION = (min(off for key, (off, _) in FIELDS.items() if key.startswith('line0_station0_')),
+                 FIELDS['line0_station1_bMoverArrived'][0] - FIELDS['line0_station0_bMoverArrived'][0])
+
 
 
 @dataclass(frozen=True)
 class VariableDirectory:
     keys: frozenset[str] = frozenset()
     io_ids: tuple[frozenset[int], ...] = (frozenset(),) * len(_IO_SLOT_KEYS)
+
+    observed_devices: frozenset[tuple[str, int]] = frozenset()
+    observed_io: tuple[frozenset[int], ...] = (frozenset(),) * len(_IO_SLOT_KEYS)
 
     def io_label(self, kind, slot):
         i = _IO_SLOT_KEYS.index((kind, slot))
@@ -209,6 +219,13 @@ def _index_activity(data, first, last):
     candidates = [tuple((name, prefix + name) for name in names if prefix + name in raw)
                   for _, _, _, prefix, names in _DEVICE_SLOTS]
     io = [set() for _ in _IO_SLOT_KEYS]
+    observed_io = [set() for _ in _IO_SLOT_KEYS]
+    observed_devices = set()
+
+    def has_payload(bounds, lo, hi):
+        start, length = bounds
+        return any(data[lo+pos:hi:d.ROW_SIZE].strip(b'\0') for pos in range(start, start+length))
+
     rows = _ID_READER.iter_unpack(memoryview(data)[start:end])
     lo = start
     for signature, group in groupby(rows):
@@ -220,14 +237,22 @@ def _index_activity(data, first, last):
             if identity in identities or not _eligible_id(kind, ident, line, slot):
                 continue
             identities.add(identity)
+            if identity not in observed_devices and (identity != ('station', 0) or has_payload(_ZERO_STATION, lo, hi)):
+                observed_devices.add(identity)
             for name, raw_key in candidates[i]:
                 key = f'{kind}:{ident}:{name}'
                 if key not in active and (lo == start and hi == end or nonzero(raw_key, lo, hi)):
                     active.add(key)
         for i, values in enumerate(io):
-            values.add(signature[_ID_COLUMNS[len(_DEVICE_SLOTS)+i]])
+            ident = signature[_ID_COLUMNS[len(_DEVICE_SLOTS)+i]]
+            values.add(ident)
+            prefix = _IO_PREFIXES[i]
+            if (ident not in observed_io[i] and prefix in occupied_io
+                    and (ident != 0 or has_payload(_IO_BOUNDS[prefix], lo, hi))):
+                observed_io[i].add(ident)
         lo = hi
-    return VariableDirectory(frozenset(active), tuple(map(frozenset, io)))
+    return VariableDirectory(frozenset(active), tuple(map(frozenset, io)),
+                             frozenset(observed_devices), tuple(map(frozenset, observed_io)))
 
 
 @dataclass(frozen=True)
@@ -243,12 +268,18 @@ class Catalog:
     def directory(self, scope):
         keys = set()
         io = [set() for _ in _IO_SLOT_KEYS]
+        observed_io = [set() for _ in _IO_SLOT_KEYS]
+        observed_devices = set()
         for plan in source_plans(self, scope):
             if (item := self.activity.get(plan.id)) is not None:
                 keys.update(item.keys)
                 for ids, recorded in zip(io, item.io_ids):
                     ids.update(recorded)
-        return VariableDirectory(frozenset(keys), tuple(map(frozenset, io)))
+                for ids, recorded in zip(observed_io, item.observed_io):
+                    ids.update(recorded)
+                observed_devices.update(item.observed_devices)
+        return VariableDirectory(frozenset(keys), tuple(map(frozenset, io)),
+                                 frozenset(observed_devices), tuple(map(frozenset, observed_io)))
 
     @property
     def snapshots(self):
@@ -326,6 +357,41 @@ class Scope:
     file: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class ConstantTrace:
+    """An entire verified block with the same value (including missing)."""
+    length: int
+    value: float
+
+    def __len__(self):
+        return self.length
+
+    def __iter__(self):
+        return repeat(self.value, self.length)
+
+    def __getitem__(self, index):
+        if -self.length <= index < self.length:
+            return self.value
+        raise IndexError(index)
+
+    @property
+    def nbytes(self):
+        return 96  # Conservative accounting for a Python instance and scalar.
+
+    def runs(self, _values, left, right, _width):
+        if right <= left or not math.isfinite(self.value):
+            return []
+        return [[(left, self.value)] + ([(right - 1, self.value)] if right - left > 1 else [])]
+
+
+def compact_trace(values):
+    head = values[0]
+    if (values.count(head) == len(values) if math.isfinite(head)
+            else not any(map(math.isfinite, values))):
+        return ConstantTrace(len(values), head)
+    return values
+
+
 @dataclass(frozen=True)
 class Block:
     plan: Planned
@@ -333,10 +399,10 @@ class Block:
     count: int
     seconds: array
     millis: array
-    values: tuple[array, ...]
+    values: tuple[array | ConstantTrace, ...]
     group: str
     step: int = d.PERIOD_MS
-    previews: tuple[Index | None, ...] = ()
+    previews: tuple[Index | ConstantTrace | None, ...] = ()
 
     @property
     def end(self):
@@ -368,7 +434,7 @@ def readers(channels):
     fixed, ids = [], {}
     for index, c in enumerate(channels):
         if c.selector:
-            ids.setdefault(c.selector, []).append((index, c.field))
+            ids.setdefault((*c.selector, c.require_payload), []).append((index, c.field))
         else:
             key = c.key
             if key.startswith('pdo:'):
@@ -377,11 +443,19 @@ def readers(channels):
             off, obj = FIELDS[key]
             fixed.append((index, off, obj))
     selectors = []
-    for (kind, wanted), selections in ids.items():
+    for (kind, wanted, require_payload), selections in ids.items():
         channel_indices = tuple(i for i, _ in selections)
         if kind == 'mover' and wanted <= 0:
             # Empty mover slots can retain measurements from a previous sample.
             selectors.append((wanted, (), channel_indices))
+            continue
+        if kind in _IO_BOUNDS:
+            i = _IO_PREFIXES.index(kind)
+            base, u = FIELDS[_IO_ID_KEYS[i]]
+            selected = tuple((j, FIELDS[f'{kind}_{f}'][0], FIELDS[f'{kind}_{f}'][1].unpack_from)
+                             for j, f in selections)
+            selectors.append((wanted, [(base, u.unpack_from, selected,
+                                        _IO_BOUNDS[kind] if require_payload else None)], channel_indices))
             continue
         tag = _device_id_field(kind)
         slots = []
@@ -394,7 +468,8 @@ def readers(channels):
                 if not _eligible_id(kind, wanted, line, slot):
                     continue
                 slots.append((base, u.unpack_from, tuple((i, FIELDS[p + f][0], FIELDS[p + f][1].unpack_from)
-                                                          for i, f in selections)))
+                                                          for i, f in selections),
+                              _ZERO_STATION if require_payload else None))
         selectors.append((wanted, slots, channel_indices))
     # Decode only requested fixed fields (plus metadata) in one C-level row
     # unpack. Transpose one bounded volume at a time; never copy the whole log.
@@ -426,14 +501,21 @@ def source_plans(c, scope):
     return sources
 
 
-def build_view(c: Catalog, scope: Scope, channels, progress: Callable[[str], None] = lambda _: None):
+VIEW_BYTES_LIMIT = 256 * 1024**2
+
+
+def build_view(c: Catalog, scope: Scope, channels, progress: Callable[[str], None] = lambda _: None, *, compact=False):
     channels = tuple(channels)
     record, targets, selectors = readers(channels)
     dense = {i for indices, floating in targets if not floating for i in indices}
     sources = source_plans(c, scope)
-    sample_count = sum(p.segment.last - p.segment.first + 1 for p in sources)
-    if sample_count * (8 * len(channels) + 6) > 256 * 1024**2:
-        raise ValueError('所选曲线和日志范围过大；请减少变量数量，或选择一个文件再绘图。总 CSV 不受此限制。')
+    lengths = [p.segment.last - p.segment.first + 1 for p in sources]
+    decode_count = max(lengths, default=0) if compact else sum(lengths)
+    size_error = '所选曲线和日志范围过大；请选择一个文件再绘图。总 CSV 不受此限制。' if compact else (
+        '所选曲线和日志范围过大；请减少变量数量，或选择一个文件再绘图。总 CSV 不受此限制。')
+    if decode_count * (8 * len(channels) + 6) > VIEW_BYTES_LIMIT:
+        raise ValueError(size_error)
+    retained_bytes = 0
     loaded = {}
     blocks = []
     step = c.period_ms or 1
@@ -463,16 +545,30 @@ def build_view(c: Catalog, scope: Scope, channels, progress: Callable[[str], Non
                     values[i] = array('d')
             for b in range(first_byte, last_byte, d.ROW_SIZE):
                 for wanted, slots, channel_indices in selectors:
-                    for offset, id_at, selected in slots:
-                        if id_at(data, b + offset)[0] == wanted:
-                            for i, pos, read in selected:
-                                val = read(data, b + pos)[0]
-                                values[i].append(val if math.isfinite(val) else nan)
-                            break
+                    for offset, id_at, selected, presence in slots:
+                        if id_at(data, b + offset)[0] != wanted:
+                            continue
+                        if presence:
+                            start, length = presence
+                            if not data[b+start:b+start+length].strip(b'\0'):
+                                continue
+                        for i, pos, read in selected:
+                            val = read(data, b + pos)[0]
+                            values[i].append(val if math.isfinite(val) else nan)
+                        break
                     else:
                         for i in channel_indices:
                             values[i].append(nan)
-        previews = tuple(Index(a, dense=i in dense) if len(a) >= BASE else None for i, a in enumerate(values))
+        if compact:
+            values = [compact_trace(v) for v in values]
+        previews = tuple(a if isinstance(a, ConstantTrace) else Index(a, dense=i in dense) if len(a) >= BASE else None
+                         for i, a in enumerate(values))
+        if compact:
+            retained_bytes += len(sec) * 6 + sum(a.nbytes if isinstance(a, ConstantTrace) else len(a) * a.itemsize
+                                                 for a in values)
+            retained_bytes += sum(idx.nbytes for idx in previews if isinstance(idx, Index))
+            if retained_bytes > VIEW_BYTES_LIMIT:
+                raise ValueError(size_error)
         if scope.kind == 'snap':
             start = (seg.seq_first - seg.seq_last) * step
         elif c.period_ms is not None:
@@ -531,15 +627,15 @@ class Event:
     samples: int
 
 
-def events(view: View, lo: float, hi: float, limit: int = 2000):
-    """Scan discrete runs; report visible changes, with full observed run length."""
+def events(view: View, lo: float, hi: float, limit: int = 2000, *, include_continuous=False):
+    """Report changes on non-PDO traces, with full observed run length."""
     result = []
     total = 0
     groups = {}
     for b in view.blocks:
         groups.setdefault(b.group, []).append(b)
     for index, c in enumerate(view.channels):
-        if not c.discrete:
+        if c.key.startswith("pdo:") or not (c.discrete or include_continuous):
             continue
         for blocks in groups.values():
             if blocks[-1].end < lo or blocks[0].start > hi:

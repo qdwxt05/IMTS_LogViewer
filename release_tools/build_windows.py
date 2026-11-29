@@ -14,8 +14,8 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 TOOLS = Path(__file__).resolve().parent
 PRODUCT = 'IMTS_日志分析软件'
-CURRENT = '2.0.0'
-VERSIONS = ('0.0.1', '0.0.2', '0.0.3', '0.0.4', '1.0.0', '1.0.1', '1.0.2', '1.0.3', '1.1.0', '1.1.1', '1.1.2', '1.1.3', '1.1.4', '1.1.5', '1.1.6', '1.1.7', CURRENT)
+CURRENT = '2.1.2'
+VERSIONS = ('0.0.1', '0.0.2', '0.0.3', '0.0.4', '1.0.0', '1.0.1', '1.0.2', '1.0.3', '1.1.0', '1.1.1', '1.1.2', '1.1.3', '1.1.4', '1.1.5', '1.1.6', '1.1.7', '2.0.0', '2.1.0', '2.1.1', CURRENT)
 ENGINE = ('decoder.py', 'export_logs.py')
 VIEWER = ('viewer_app.py', 'viewer_chart.py', 'viewer_model.py')
 OMIT_LIB = {'site-packages', '__pycache__', 'test', 'tests', 'ensurepip', 'idlelib', 'turtledemo', 'venv'}
@@ -33,6 +33,8 @@ def stage_source(folder: Path, version: str) -> Path:
         names += ('viewer_config.py',)
     if parts >= (1, 1, 6):
         names += ('viewer_preview.py',)
+    if parts >= (2, 1, 0):
+        names += ('viewer_inspection.py', 'viewer_windows.py')
     if version == CURRENT:
         for name in names:
             shutil.copyfile(ROOT / 'log_csv_tool' / name, package / name)
@@ -43,6 +45,13 @@ def stage_source(folder: Path, version: str) -> Path:
     entry = folder / 'imts_entry.py'
     if version == '0.0.1':
         shutil.copyfile(TOOLS / 'batch_gui.py', entry)
+    elif parts >= (2, 1, 0):
+        entry.write_text(f"""import os
+from pathlib import Path
+from log_csv_tool import viewer_app
+
+viewer_app.main(config_dir=Path(os.environ['IMTS_RELEASE_DIR']), version={version!r})
+""", encoding='utf-8')
     else:
         viewer_args = 'root, config_dir=app_dir' if parts >= (1, 1, 5) else 'root'
         entry.write_text(f'''import os
@@ -142,7 +151,7 @@ def build(version: str, scratch: Path, csc: Path, runtime: Path) -> Path:
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--version', action='append', choices=VERSIONS, help='repeat to select versions (default: build all)')
-    p.add_argument('--out', type=Path, default=ROOT / '发布', help='destination directory; version folders must not exist')
+    p.add_argument('--out', type=Path, default=ROOT / '发布' / 'Python', help='destination directory; version folders must not exist')
     p.add_argument('--csc', type=Path, default=Path(os.environ.get('WINDIR', 'C:/Windows')) /
                    'Microsoft.NET/Framework64/v4.0.30319/csc.exe')
     args = p.parse_args(argv)

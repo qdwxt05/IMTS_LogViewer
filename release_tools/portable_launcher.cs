@@ -44,33 +44,66 @@ internal static class Launcher
         }
     }
 
+    private static string StartupLog(string[] args)
+    {
+        foreach (string arg in args)
+        {
+            if (arg == "--") break;
+            if (arg != "--diagnostic") continue;
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (String.IsNullOrEmpty(local)) local = Path.GetTempPath();
+            return Path.Combine(local, "IMTS", "Diagnostics", String.Format("Startup-{0:yyyyMMdd-HHmmss}-{1}.log",
+                DateTime.Now, Process.GetCurrentProcess().Id));
+        }
+        return null;
+    }
+
+    private static void Log(string path, string message)
+    {
+        if (path == null) return;
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.AppendAllText(path, DateTime.Now.ToString("o") + " launcher: " + message + Environment.NewLine);
+        }
+        catch (IOException) { }
+        catch (UnauthorizedAccessException) { }
+    }
+
     [STAThread]
     private static int Main(string[] args)
     {
         string temp = Path.Combine(Path.GetTempPath(), "IMTS_" + Guid.NewGuid().ToString("N"));
+        string log = StartupLog(args);
         try
         {
+            Log(log, "entry; OS " + Environment.OSVersion + "; 64-bit=" + Environment.Is64BitProcess);
             Directory.CreateDirectory(temp);
             Unpack(temp);
+            Log(log, "runtime and app unpacked");
             var launch = new ProcessStartInfo();
             launch.FileName = Path.Combine(temp, "pythonw.exe");
             launch.UseShellExecute = false;
             launch.CreateNoWindow = true;
             launch.WorkingDirectory = Environment.CurrentDirectory;
             launch.EnvironmentVariables["IMTS_RELEASE_DIR"] = AppDomain.CurrentDomain.BaseDirectory;
+            if (log != null) launch.EnvironmentVariables["IMTS_STARTUP_LOG"] = log;
             var command = new StringBuilder("-I -B -X utf8 ");
             command.Append(Quote(Path.Combine(temp, "imts_boot.py")));
             foreach (string arg in args) { command.Append(' ').Append(Quote(arg)); }
             launch.Arguments = command.ToString();
+            Log(log, "launching pythonw");
             using (Process app = Process.Start(launch))
             {
                 app.WaitForExit();
+                Log(log, "pythonw exit code " + app.ExitCode);
                 if (app.ExitCode != 0) { throw new InvalidOperationException("程序退出码：" + app.ExitCode); }
             }
             return 0;
         }
         catch (Exception ex)
         {
+            Log(log, ex.ToString());
             MessageBox.Show("无法启动 IMTS 日志分析软件。\r\n\r\n" + ex.Message,
                             "IMTS 日志分析软件", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;

@@ -27,7 +27,7 @@ class Panel:
 
 
 class PanelEditor(ttk.Frame):
-    def __init__(self, parent, on_change, on_preferences=lambda *_: None):
+    def __init__(self, parent, on_change, on_preferences=lambda *_: None, *, sample_text=None):
         super().__init__(parent)
         self.on_change = on_change
         self.on_preferences = on_preferences
@@ -46,6 +46,7 @@ class PanelEditor(ttk.Frame):
         self.member_drag = None
         self.color_squares = {}
         self.swatches_pending = None
+        self.ruler_values = {}
         self.note = tk.StringVar(self, '勾选信号或整组，再添加到选中图。')
 
         picker = ttk.Frame(self)
@@ -57,6 +58,17 @@ class PanelEditor(ttk.Frame):
         note.pack(fill='x', pady=(0, 4))
         note.bind('<Configure>', lambda event: note.configure(wraplength=max(1, event.width - 4)))
         self.picker_body = ttk.Frame(self)
+        self.query = tk.StringVar(self)
+        self.category_filter = tk.StringVar(self, '全部类别')
+        filters = ttk.Frame(self.picker_body)
+        filters.pack(fill='x')
+        ttk.Entry(filters, textvariable=self.query, width=14).pack(side='left', fill='x', expand=True)
+        categories = self.categories = ttk.Combobox(filters, textvariable=self.category_filter, state='readonly', width=10)
+        categories.pack(side='right', padx=(3, 0))
+        bulk = ttk.Frame(self.picker_body)
+        bulk.pack(fill='x', pady=(3, 1))
+        ttk.Button(bulk, text='添加筛选结果', command=self.add_results).pack(side='left', padx=(0, 3))
+        ttk.Button(bulk, text='整类添加', command=self.add_category).pack(side='left')
         self.tree = ttk.Treeview(self.picker_body, columns=('field',), height=7, selectmode='none')
         self.tree.heading('#0', text='变量类别 / 编号 / 信号')
         self.tree.heading('field', text='PLC 字段')
@@ -73,23 +85,32 @@ class PanelEditor(ttk.Frame):
         self.tree.bind('<Double-Button-1>', self.pick_double)
         self.tree.bind('<Return>', self.pick_return)
         self.build_tree()
+        self.category_ids = {self.picker_labels[key]: key for key in self.tree.get_children()}
+        self.categories.configure(values=('全部类别', *self.category_ids))
+        self.query.trace_add('write', self.filter_tree)
+        self.category_filter.trace_add('write', self.filter_tree)
 
         self.editor_box = ttk.Labelframe(self, text='自定义分图', padding=(5, 2))
         self.editor_box.pack(fill='both', expand=True, pady=(0, 4))
         row = ttk.Frame(self.editor_box)
         row.pack(fill='x')
         ttk.Button(row, text='新增图', width=7, command=self.new_panel).pack(side='left', padx=(0, 8))
-        ttk.Label(row, text='单页图数').pack(side='left', padx=(0, 2))
+        ttk.Label(row, text='同屏图数').pack(side='left', padx=(0, 2))
         pages = ttk.Combobox(row, state='readonly', values=tuple(range(1, 13)), textvariable=self.page_size, width=3)
         pages.pack(side='left')
         pages.bind('<<ComboboxSelected>>', lambda _: self.on_change())
         ttk.Label(self.editor_box, text='Delete 删除 · 拖标题排序 · 再点标题改名').pack(anchor='w', pady=(3, 0))
 
+        self.sample_label = ttk.Label(self.editor_box, textvariable=sample_text, anchor='w', justify='left', wraplength=300)
+        self.sample_label.pack(side='bottom', fill='x', pady=(4, 0))
+        self.sample_label.bind('<Configure>', lambda event: self.sample_label.configure(wraplength=max(100, event.width)))
         series = ttk.Frame(self.editor_box)
         series.pack(fill='both', expand=True, pady=(3, 0))
-        self.members = ttk.Treeview(series, columns=('color',), height=2, selectmode='extended')
-        self.members.heading('#0', text='分图 / 曲线')
-        self.members.column('#0', width=207, minwidth=135)
+        self.members = ttk.Treeview(series, columns=('value', 'color'), height=2, selectmode='extended')
+        self.members.heading('#0', text='曲线')
+        self.members.column('#0', width=194, minwidth=135)
+        self.members.heading('value', text='值')
+        self.members.column('value', width=110, minwidth=65, stretch=False)
         self.members.heading('color', text='颜色')
         self.members.column('color', width=42, minwidth=42, stretch=False)
         ms = ttk.Scrollbar(series, orient='vertical', command=self.members.yview)
@@ -173,12 +194,29 @@ class PanelEditor(ttk.Frame):
         if directory == self.directory:
             return
         self.directory = directory
-        keys = self.leaves.keys() if directory is None else directory.keys
-        self.checked.intersection_update(keys)
-        self.group_leaves = {group: tuple(key for key in children if key in keys)
+        if directory is not None:
+            self.checked.intersection_update(directory.keys)
+        self.filter_tree()
+        self.refresh_editor()
+        self.note.set('勾选信号或整组，再添加到选中图。' if self.check_states else '当前数据源没有可列出的变量。')
+
+    def filtered_keys(self, *, ignore_query=False, group=None):
+        group = group or self.category_ids.get(self.category_filter.get())
+        pool = self.all_groups[group] if group else self.leaves
+        query = '' if ignore_query else self.query.get().strip().casefold()
+        return {k for k in pool if self.is_available(k) and (not query or self.matches(k, query))}
+
+    def matches(self, key, query):
+        ch = self.display_channel(self.leaves[key])
+        return any(query in item.casefold() for item in (ch.label, ch.field, key, ch.group))
+
+    def filter_tree(self, *_args):
+        keys = self.filtered_keys()
+        self.group_leaves = {group: tuple(k for k in children if k in keys)
                              for group, children in self.all_groups.items()}
         previous = self.check_states
         self.check_states = {}
+        query = bool(self.query.get().strip())
         for key, parent in self.picker_nodes:
             if not (key in keys or self.group_leaves.get(key)):
                 if key in previous:
@@ -186,17 +224,31 @@ class PanelEditor(ttk.Frame):
                 continue
             self.tree.move(key, parent, 'end')
             text = self.picker_labels[key]
-            if directory is not None:
+            if self.directory is not None:
                 if key in self.leaves:
-                    text = directory.channel(self.leaves[key]).label
+                    text = self.display_channel(self.leaves[key]).label
                 elif key.startswith(('group:enter:', 'group:exit:')):
                     _, kind, slot = key.split(':')
-                    text = directory.io_label(kind, int(slot))
+                    text = self.directory.io_label(kind, int(slot))
             self.tree.item(key, text=text, image=self.check_images[False])
+            if query and key in self.group_leaves:
+                self.tree.item(key, open=True)
             self.check_states[key] = False
         self.refresh_checks()
-        self.refresh_editor()
-        self.note.set('勾选信号或整组，再添加到选中图。' if self.check_states else '当前数据源没有可列出的变量。')
+
+    def add_results(self):
+        self.add_keys(self.filtered_keys())
+
+    def add_category(self):
+        group = self.category_ids.get(self.category_filter.get())
+        if not group:
+            group = self.tree.focus()
+            while group and self.tree.parent(group):
+                group = self.tree.parent(group)
+        if group in self.all_groups:
+            self.add_keys(self.filtered_keys(ignore_query=True, group=group))
+        else:
+            self.note.set('请先在下拉框或变量树选择类别。')
 
     def is_available(self, key):
         return self.directory is None or key in self.directory.keys
@@ -279,12 +331,27 @@ class PanelEditor(ttk.Frame):
                 name = self.display_channel(ch).label
                 if not self.is_available(key):
                     name += '（本源无非零值）'
-                opts = dict(text=name, image=self.check_images[key not in p.hidden_channels])
+                ink = p.colors[key]
+                tag = f'curve-color:{ink}'
+                tree.tag_configure(tag, foreground=ink)
+                opts = dict(text=name, image=self.check_images[key not in p.hidden_channels],
+                            tags=(tag,), values=(self.ruler_values.get(key, '—'), ''))
                 if tree.exists(row):
                     tree.item(row, **opts)
                 else:
                     tree.insert(group, 'end', iid=row, **opts)
         self.queue_swatches()
+
+    def set_ruler_values(self, values):
+        previous = self.ruler_values
+        if values == previous:
+            return
+        self.ruler_values = values
+        for p in self.panels:
+            for key in p.channels:
+                value = values.get(key, '—')
+                if value != previous.get(key, '—'):
+                    self.members.set(f'panel:{p.id}:{key}', 'value', value)
 
     def member_scroll(self, bar, *args):
         bar.set(*args)
@@ -363,7 +430,7 @@ class PanelEditor(ttk.Frame):
             tree.focus_set()
             self.toggle_member_visibility(row)
             return 'break'
-        if tree.identify_column(event.x) == '#1' and self.member_key(row) is not None:
+        if tree.identify_column(event.x) == '#2' and self.member_key(row) is not None:
             self.choose_color(row)
             return 'break'
         if self.member_key(row) is None and element.endswith('text') and not event.state & 0x5:

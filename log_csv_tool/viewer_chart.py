@@ -68,6 +68,7 @@ class Trend(ttk.Frame):
         self.margin = 76
         self.canvas.bind('<Configure>', self.resize_canvas)
         self.canvas.bind('<MouseWheel>', self.scroll)
+        self.canvas.bind('<Shift-MouseWheel>', self.scroll_vertical)
         self.canvas.bind('<ButtonPress-1>', self.press)
         self.canvas.bind('<B1-Motion>', self.motion)
         self.canvas.bind('<ButtonRelease-1>', self.release)
@@ -203,6 +204,11 @@ class Trend(ttk.Frame):
 
     def plot_width(self):
         return max(1, self.canvas.winfo_width() - self.margin - 22)
+
+    def scroll_vertical(self, event):
+        if self.panels and event.delta:
+            self.scroll_panels('scroll', -1 if event.delta > 0 else 1, 'units')
+        return 'break'
 
     def scroll(self, e):
         factor = .68 if e.delta > 0 else 1 / .68

@@ -44,6 +44,12 @@ def validate(state, *, kinds, objects, pdo_count, panel_keys, channels_for):
     require(isinstance(selectors, dict) and selectors.keys() == objects.keys()
             and all(v in objects[k] for k, v in selectors.items()), '设备编号')
     require(valid_list(state.get('tabs'), 3, lambda v: integer(v, 0, 1)), '显示标签页')
+    if 'inspection_open' in state:
+        require(boolean(state['inspection_open']), '分类标签页')
+    event = state.get('event_layout')
+    if 'event_layout' in state:
+        require(isinstance(event, dict) and event.get('dock') in ('bottom', 'right')
+                and boolean(event.get('collapsed')) and integer(event.get('width'), 50, 8192), '跳变布局')
     require(valid_list(state.get('sashes'), 2, lambda v: v is None or integer(v, 0, 2**31-1)), '分隔条位置')
 
     extras = state.get('extras')

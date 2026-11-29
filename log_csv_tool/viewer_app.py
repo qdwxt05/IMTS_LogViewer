@@ -1,13 +1,17 @@
 """Chinese offline desktop GUI for the Line 4 magnetic-drive log format."""
 from __future__ import annotations
 
+import argparse
+import os
 import queue
 import re
 import sys
 import threading
+import traceback
 import tkinter as tk
 from collections import OrderedDict
 from dataclasses import replace
+from datetime import datetime
 from functools import lru_cache
 from pathlib import Path
 from tkinter import filedialog, messagebox, simpledialog, ttk
@@ -16,11 +20,13 @@ if __package__:
     from . import viewer_config as config, viewer_model as m
     from .viewer_chart import Trend, color, time_label
     from .viewer_panels import PanelEditor
+    from .viewer_inspection import Inspection
 else:
     import viewer_config as config
     import viewer_model as m
     from viewer_chart import Trend, color, time_label
     from viewer_panels import PanelEditor
+    from viewer_inspection import Inspection
 
 ROOT = Path(__file__).resolve().parent.parent
 SLOT_IDS = tuple(f'线体 {bank} · 槽 {slot}' for bank in (1, 2) for slot in range(8))
@@ -100,9 +106,14 @@ def reason(issue):
 
 
 class Analyzer:
-    def __init__(self, root, *, config_dir=None):
+    def __init__(self, root, *, config_dir=None, safe_mode=False):
         self.root = root
-        self.config = config.ConfigStore(config_dir) if config_dir is not None else None
+        self.config = config.ConfigStore(config_dir) if config_dir is not None and not safe_mode else None
+        self.event_dock = 'bottom'
+        self.events_collapsed = False
+        self.event_width = 350
+        self.event_resize_handle = None
+        self.file_drop = None
         self.config_ready = False
         self.config_handle = self.layout_handle = None
         self.sash_positions = [None, None]
@@ -131,7 +142,7 @@ class Analyzer:
         self.refresh_pending = False
         self.batch_select = False
         self.extra_checks = {}
-        self.value_channels, self.value_rows = (), []
+        self.value_channels, self.value_rows = None, []
         self.scopes, self.plan_index, self.event_index = {}, {}, {}
         self.status = tk.StringVar(value='请选择日志文件夹或单个日志文件。')
         self.path_text = tk.StringVar(value='尚未打开日志')
@@ -141,11 +152,11 @@ class Analyzer:
         self.source = tk.StringVar()
         self.plot_note = tk.StringVar(value='先打开日志，再勾选曲线。')
         self.hit_text = tk.StringVar(value='点击图中采样点查看原始行号、序号和各通道原值。')
-        self.event_note = tk.StringVar(value='仅显示选中离散信号的变化；位置数据请看曲线。')
+        self.event_note = tk.StringVar(value='仅查当前图窗内已显示的非 PDO 曲线。')
         self.pdo_vars = [tk.BooleanVar(value=i % 30 < 4) for i in range(60)]
         self.var_split = tk.BooleanVar(value=True)
         self.custom_mode = tk.BooleanVar(value=False)
-        self.value_palette = ()
+        self.legend_signature = None
         self.object_ids = {kind: tk.StringVar(value=str(default)) for kind, (_, default) in OBJECT_IDS.items()}
         self.extra_note = ''
         self.bank_status = [tk.StringVar(value='已勾选 4/30') for _ in range(2)]
@@ -160,6 +171,8 @@ class Analyzer:
         for v in self.object_ids.values():
             v.trace_add('write', self.object_changed)
         self.initialize_config()
+        if safe_mode:
+            self.status.set('安全启动：跳过且不会写入显示配置。')
         self.root.protocol('WM_DELETE_WINDOW', self.close)
         self.poll_handle = self.root.after(60, self.poll)
 
@@ -209,6 +222,9 @@ class Analyzer:
         self.tabs.add(self.trends, text='趋势与快照')
         self.overview_widgets()
         self.trend_widgets()
+        self.inspection = Inspection(self.tabs, self)
+        self.tabs.add(self.inspection, text='按类分组')
+        self.tabs.bind('<<NotebookTabChanged>>', self.request_refresh, add='+')
         foot = ttk.Frame(self.root, padding=(11, 3))
         foot.pack(fill='x')
         self.progress = ttk.Progressbar(foot, mode='indeterminate', length=84)
@@ -258,7 +274,7 @@ class Analyzer:
         content.add(control, weight=0)
         content.add(plot, weight=1)
         self.trend_content, self.default_controls = content, control
-        self.editor = PanelEditor(control, self.apply_custom, self.queue_config)
+        self.editor = PanelEditor(control, self.apply_custom, self.queue_config, sample_text=self.hit_text)
         self.editor.set_directory(self.directory)
         self.controls = ttk.Notebook(control)
         self.controls.pack(fill='both', expand=True)
@@ -317,9 +333,18 @@ class Analyzer:
                     tool.grid(row=0, column=1, columnspan=1, padx=(4, 0), pady=0)
 
         head.bind('<Configure>', wrap_tools)
-        split = self.plot_split = ttk.Panedwindow(plot, orient='vertical')
-        split.pack(fill='both', expand=True)
-        self.trend = Trend(split, self.show_hit, self.on_range, self.show_value_panel)
+        self.legend_box = ttk.Labelframe(control, text='图例与采样详情', padding=4)
+        self.legend_box.pack(side='bottom', before=self.controls, fill='x', pady=(5, 0))
+        box, self.value_table = table(self.legend_box, [('颜色', 40), ('曲线 / 采样项', 112),
+                                                       ('PLC 字段 / 来源', 115), ('原始值 / 详情', 125)], 6)
+        box.pack(fill='both', expand=True)
+        self.event_actions_host = ttk.Frame(plot)
+        self.event_split = dock = ttk.Panedwindow(plot, orient='horizontal')
+        dock.pack(fill='both', expand=True)
+        split = self.plot_split = ttk.Panedwindow(dock, orient='vertical')
+        self.event_right = ttk.Frame(dock, width=self.event_width)
+        dock.add(split, weight=1)
+        self.trend = Trend(split, self.show_hit, self.on_range)
         self.trend.on_panel_move = self.editor.move
         for text, cb in [('＋ 放大', lambda: self.trend.zoom(.5)), ('－ 缩小', lambda: self.trend.zoom(2)),
                          ('全范围', self.trend.reset), ('末段 1 秒', self.last_second)]:
@@ -327,24 +352,99 @@ class Analyzer:
             button.pack(side='left', padx=(0, 3))
             if text == '末段 1 秒':
                 self.last_btn = button
-        self.details = ttk.Notebook(split)
         split.add(self.trend, weight=1)
-        split.add(self.details, weight=0)
-        point = ttk.Frame(self.details, padding=5)
-        event = ttk.Frame(self.details, padding=5)
-        self.details.add(point, text='图例与采样详情')
-        self.details.add(event, text='信号跳变')
-        ttk.Label(point, textvariable=self.hit_text, wraplength=910).pack(anchor='w', pady=(0, 3))
-        box, self.value_table = table(point, [('颜色', 74), ('曲线', 170), ('PLC 字段', 172), ('原始值', 240)], 4)
-        box.pack(fill='both', expand=True)
+        self.event_bottom = ttk.Frame(split)
+        event = self.event_body = ttk.Frame(plot, padding=5)
         row = ttk.Frame(event)
-        row.pack(fill='x', pady=(0, 4))
-        ttk.Button(row, text='查找图窗内跳变', command=self.find_events).pack(side='left', padx=(0, 6))
-        ttk.Label(row, textvariable=self.event_note).pack(side='left')
-        box, self.event_table = table(event, [('图上时间', 99), ('信号', 144), ('旧值 → 新值', 95), ('保持', 85),
-                                              ('文件 : 行号', 123), ('nSeq', 83)], 4)
+        row.pack(fill='x')
+        self.event_query = ttk.Button(row, text='查询图窗内跳变', command=self.query_events)
+        self.event_query.pack(side='left', padx=(0, 4))
+        self.event_toggle = ttk.Button(row, command=self.toggle_events)
+        self.event_toggle.pack(side='left', padx=(0, 4))
+        self.event_move = ttk.Button(row, command=self.swap_event_dock)
+        self.event_move.pack(side='left')
+        self.event_results = ttk.Frame(event)
+        self.event_label = ttk.Label(self.event_results, textvariable=self.event_note)
+        self.event_label.pack(fill='x', pady=(3, 4))
+        box, self.event_table = table(self.event_results, [('图上时间', 99), ('信号', 144), ('旧值 → 新值', 95),
+                                              ('保持', 85), ('文件 : 行号', 123), ('nSeq', 83)], 4)
         box.pack(fill='both', expand=True)
         self.event_table.bind('<<TreeviewSelect>>', self.event_selected)
+        dock.bind('<ButtonRelease-1>', self.remember_event_width, add='+')
+        self.event_right.bind('<Configure>', lambda e: self.event_label.configure(wraplength=max(100, e.width - 12)))
+        self.event_split.bind('<Map>', self.schedule_event_resize, add='+')
+        self.position_events()
+        self.show_hit(None)
+
+    def schedule_event_resize(self, _event=None):
+        if self.event_resize_handle is None and str(self.event_right) in self.event_split.panes():
+            self.event_resize_handle = self.root.after_idle(self.resize_event_pane)
+
+    def resize_event_pane(self):
+        self.event_resize_handle = None
+        width = self.event_split.winfo_width()
+        if width > 1 and str(self.event_right) in self.event_split.panes():
+            self.event_split.sashpos(0, max(min(180, width // 2), width - self.event_width))
+
+    def remember_event_width(self, _event=None):
+        if str(self.event_right) in self.event_split.panes() and self.event_right.winfo_width() > 50:
+            self.event_width = self.event_right.winfo_width()
+            self.queue_config()
+
+    def set_event_dock(self, where):
+        self.remember_event_width()
+        self.event_dock = where
+        self.position_events()
+        self.queue_config()
+
+    def swap_event_dock(self):
+        self.set_event_dock('bottom' if self.event_dock == 'right' else 'right')
+
+    def toggle_events(self):
+        self.remember_event_width()
+        self.events_collapsed = not self.events_collapsed
+        self.position_events()
+        self.queue_config()
+
+    def position_events(self):
+        is_right = self.event_dock == 'right'
+        show_right = is_right and not self.events_collapsed
+        show_bottom = not is_right and not self.events_collapsed
+        self.event_body.pack_forget()
+        if str(self.event_right) in self.event_split.panes():
+            self.event_split.forget(self.event_right)
+        if str(self.event_bottom) in self.plot_split.panes():
+            if self.plot_split.winfo_height() > 1:
+                self.sash_positions[1] = self.plot_split.sashpos(0)
+            self.plot_split.forget(self.event_bottom)
+        self.event_actions_host.pack_forget()
+        if show_bottom:
+            self.plot_split.add(self.event_bottom, weight=0)
+            self.event_body.pack(in_=self.event_bottom, fill='both', expand=True)
+            self.event_label.configure(wraplength=0)
+            if self.sash_positions[1] is not None:
+                self.pending_sashes.add(1)
+                self.queue_layout()
+        elif show_right:
+            self.event_right.configure(width=self.event_width)
+            self.event_split.add(self.event_right, weight=0)
+            self.event_body.pack(in_=self.event_right, fill='both', expand=True)
+            self.event_label.configure(wraplength=self.event_width - 12)
+            self.schedule_event_resize()
+        else:
+            self.event_actions_host.pack(side='bottom', fill='x', before=self.event_split)
+            self.event_body.pack(in_=self.event_actions_host, fill='x')
+        if self.events_collapsed:
+            self.event_results.pack_forget()
+        else:
+            self.event_results.pack(fill='both', expand=True)
+        self.event_toggle.configure(text='展开跳变' if self.events_collapsed else '收起跳变')
+        self.event_move.configure(text='停靠下方' if is_right else '停靠右侧')
+
+    def query_events(self):
+        if self.events_collapsed:
+            self.toggle_events()
+        self.find_events()
 
     def show_pdo_directory(self):
         for box in self.bank_boxes:
@@ -472,8 +572,10 @@ class Analyzer:
             'kind': self.kind.get(), 'objects': {k: v.get() for k, v in self.object_ids.items()},
             'extras': [{'kind': kind, 'object': ident, 'checked': sorted(keys)}
                        for (kind, ident), keys in sorted(extras.items())],
-            'tabs': [book.index('current') for book in (self.tabs, self.controls, self.details)],
+            'tabs': [min(self.tabs.index('current'), 1), self.controls.index('current'), 1],
+            'inspection_open': self.tabs.select() == str(self.inspection),
             'sashes': self.sash_positions.copy(),
+            'event_layout': {'dock': self.event_dock, 'collapsed': self.events_collapsed, 'width': self.event_width},
             **self.editor.display_state(),
         }
 
@@ -496,8 +598,15 @@ class Analyzer:
             self.extra_object, self.extra_vars = None, []
             self.update_object_selector()
             self.extra_channels()
-            for book, index in zip((self.tabs, self.controls, self.details), state['tabs']):
+            # The third legacy tab index is retained in JSON for older versions.
+            for book, index in zip((self.tabs, self.controls), state['tabs']):
                 book.select(index)
+            if state.get('inspection_open'):
+                self.tabs.select(self.inspection)
+            layout = state.get('event_layout', {})
+            self.event_dock, self.events_collapsed, self.event_width = (layout.get('dock', 'bottom'),
+                layout.get('collapsed', False), layout.get('width', 350))
+            self.position_events()
             self.editor.restore_display(state)
             self.var_split.set(state['split'])
             self.custom_mode.set(state['custom'])
@@ -515,7 +624,7 @@ class Analyzer:
     def initialize_config(self):
         if self.config is None:
             return
-        for book in (self.tabs, self.controls, self.details):
+        for book in (self.tabs, self.controls):
             book.bind('<<NotebookTabChanged>>', self.queue_config, add='+')
         for i, pane in enumerate((self.trend_content, self.plot_split)):
             pane.bind('<ButtonRelease-1>', lambda _e, i=i, pane=pane: self.save_sash(i, pane), add='+')
@@ -533,6 +642,8 @@ class Analyzer:
         self.config_ready = True
 
     def save_sash(self, i, pane):
+        if len(pane.panes()) < 2:
+            return
         self.pending_sashes.discard(i)
         self.sash_positions[i] = pane.sashpos(0)
         self.queue_config()
@@ -544,7 +655,8 @@ class Analyzer:
     def restore_sashes(self):
         self.layout_handle = None
         for i, pane in enumerate((self.trend_content, self.plot_split)):
-            if i in self.pending_sashes and pane.winfo_ismapped() and min(pane.winfo_width(), pane.winfo_height()) > 1:
+            if (i in self.pending_sashes and len(pane.panes()) > 1 and pane.winfo_ismapped()
+                    and min(pane.winfo_width(), pane.winfo_height()) > 1):
                 self.pending_sashes.remove(i)
                 pane.sashpos(0, self.sash_positions[i])
 
@@ -591,6 +703,20 @@ class Analyzer:
         else:
             self.apply_display(state)
             self.status.set(f'已恢复配置：{Path(path).name}')
+
+    def dropped(self, paths):
+        if self.closed:
+            return
+        if self.busy:
+            self.status.set('正在读取或导出，请完成后再拖入日志。')
+        elif len(paths) != 1:
+            self.status.set('每次请拖入一个日志目录或一个日志文件。')
+        else:
+            path = Path(paths[0])
+            if path.is_dir() or (path.is_file() and re.fullmatch(r'(?:rec|log)_[0-9]+\.txt', path.name, re.I)):
+                self.open_path(path)
+            else:
+                self.status.set('请拖入日志目录、rec_编号.txt 或 log_编号.txt。')
 
     def choose_folder(self):
         start = self.catalog.path if self.catalog else ROOT
@@ -711,6 +837,7 @@ class Analyzer:
         for f in sorted({p.scan.path.name for p in rec}, key=lambda x: int(x[4:-4])):
             self.scopes[f'连续卷 · {f}'] = m.Scope('rec', f)
         self.source_combo.configure(values=tuple(self.scopes))
+        self.inspection.update_sources()
         self.source.set(source if source in self.scopes else next(iter(self.scopes), '无有效采样'))
         self.plan_index.clear()
         for t in (self.seg_table, self.issue_table):
@@ -765,9 +892,12 @@ class Analyzer:
         if self.busy:
             self.refresh_pending = True
             return
-        self.refresh_directory(self.scopes[self.source.get()])
-        self.refresh_pending = False
         scope = self.scopes[self.source.get()]
+        self.refresh_pending = False
+        if self.tabs.select() == str(self.inspection):
+            self.inspection.refresh(self.catalog, scope)
+            return
+        self.refresh_directory(scope)
         if custom:
             all_channels = selected = self.editor.channels()
         elif extra:
@@ -836,11 +966,13 @@ class Analyzer:
             self.default_controls.configure(width=self.controls.winfo_reqwidth())
             self.default_controls.pack_propagate(False)
             self.controls.pack_forget()
+            self.legend_box.pack_forget()
             self.editor.pack(fill='both', expand=True)
             self.split_check.state(['disabled'])
         else:
             self.editor.pack_forget()
             self.controls.pack(fill='both', expand=True)
+            self.legend_box.pack(side='bottom', before=self.controls, fill='x', pady=(5, 0))
             self.default_controls.pack_propagate(True)
             self.split_check.state(['!disabled'])
         self.apply_custom()
@@ -864,43 +996,51 @@ class Analyzer:
             end = self.view.bounds[1]
             self.trend.xrange(end - 1000, end)
 
-    def show_value_panel(self):
-        self.details.select(0)
-
     def show_hit(self, hit):
         channels = self.view.channels if self.view else ()
-        inks = {}
-        for _, _, colors in self.trend.panels or ():
-            for key, ink in colors:
-                inks.setdefault(key, ink)
-        palette = tuple(inks.get(ch.key) or color(ch, i) for i, ch in enumerate(channels))
-        if channels != self.value_channels or palette != self.value_palette:
-            self.value_channels, self.value_rows = channels, []
-            self.value_palette = palette
-            self.value_table.delete(*self.value_table.get_children())
-            for i, ch in enumerate(channels):
-                tag = f'color{i}'
-                self.value_table.tag_configure(tag, foreground=palette[i])
-                self.value_rows.append(self.value_table.insert('', 'end', tags=(tag,),
-                                       values=('━━', ch.label, ch.field, '—')))
+        self.value_channels = channels
+        location = ('', '采样位置', '—', '拖动 ▼ 查值')
+        clock = ('', 'PLC 时间', '—', '← / → 微调')
         if hit:
+            location = ('', '采样位置', hit.file, f'第 {hit.row:,} 行 · nSeq={hit.seq}')
+            clock = ('', 'PLC 时间', m.d.format_dt(hit.seconds), f'nMs={hit.ms_raw} · {hit.group}')
             self.hit_text.set(f'{hit.file} · 第 {hit.row:,} 行 · nSeq={hit.seq} · PLC 秒时间 {m.d.format_dt(hit.seconds)}'
                               f' · nMs 原值 {hit.ms_raw} · {hit.group}')
         elif self.trend.ruler_x is not None and self.view:
             x = time_label(self.view.scope.kind, self.trend.ruler_x, True, self.view.period_ms)
+            location = ('', '采样位置', x, '无原始采样（不插值）')
             self.hit_text.set(f'{x} · 标尺处没有原始采样（可能位于断档），不插值。')
         else:
             self.hit_text.set('拖动 ▼ 查值；在图中按 ← / → 微调。')
-        for i, (ch, iid) in enumerate(zip(channels, self.value_rows)):
+        values = {}
+        for i, ch in enumerate(channels):
             raw = (m.number(hit.values[i]) or '该样本未采到') if hit else '—'
             if hit and ch.field in ('nSysErrorCode', 'nDriveErrorCode') and raw.isdecimal():
                 raw = f'{raw} (0x{int(raw):08X})'
-            self.value_table.set(iid, '3', raw)
+            values[ch.key] = raw
+        if self.custom_mode.get():
+            self.editor.set_ruler_values(values)
+            return
+        if self.legend_signature != channels:
+            self.legend_signature = channels
+            self.value_rows = []
+            self.value_table.delete(*self.value_table.get_children())
+            for i, ch in enumerate(channels):
+                tag = f'color{i}'
+                self.value_table.tag_configure(tag, foreground=color(ch, i))
+                self.value_rows.append(self.value_table.insert('', 'end', tags=(tag,),
+                                       values=('━━', ch.label, ch.field, '—')))
+            self.value_table.insert('', 'end', iid='sample-location')
+            self.value_table.insert('', 'end', iid='sample-time')
+        self.value_table.item('sample-location', values=location)
+        self.value_table.item('sample-time', values=clock)
+        for ch, iid in zip(channels, self.value_rows):
+            self.value_table.set(iid, '3', values[ch.key])
 
     def clear_events(self):
         self.event_index.clear()
         self.event_table.delete(*self.event_table.get_children())
-        self.event_note.set('仅列出已选离散信号的变化；PDO 位置请看曲线。')
+        self.event_note.set('仅查当前图窗内已显示的非 PDO 曲线。')
 
     def find_events(self):
         view = self.view
@@ -920,7 +1060,7 @@ class Analyzer:
             self.event_note.set(f'{total:,} 次变化' + (f'，显示 {len(result):,} 条' if len(result) < total else '')
                                 + '；保持行数仅计已采的连续窗口。')
             self.status.set('信号查询完成。单击一条变化可定位曲线。')
-        self.task('正在查找图窗内信号变化…', lambda _: m.events(view, lo, hi), done)
+        self.task('正在查找图窗内信号变化…', lambda _: m.events(view, lo, hi, include_continuous=True), done)
 
     def event_selected(self, _):
         rows = self.event_table.selection()
@@ -965,7 +1105,10 @@ class Analyzer:
                   lambda n: self.status.set(f'总 CSV 已导出 {n:,} 行：{path}'))
 
     def save(self):
-        if not self.view or not self.view.channels or not self.view.blocks or self.busy:
+        self.save_view(self.view, self.trend)
+
+    def save_view(self, view, trend):
+        if not view or not view.channels or not view.blocks or self.busy:
             return
         path = filedialog.asksaveasfilename(parent=self.root, defaultextension='.csv',
                  initialfile='趋势_筛选结果.csv', filetypes=[('CSV 表格', '*.csv')])
@@ -974,7 +1117,7 @@ class Analyzer:
         if Path(path).exists():
             messagebox.showerror('不会覆盖已有文件', '请使用新的 CSV 文件名。', parent=self.root)
             return
-        view, lo, hi = self.view, self.trend.lo, self.trend.hi
+        lo, hi = trend.lo, trend.hi
         self.exporting = True
         self.task('正在写入图窗内原始样本…', lambda _: m.write_csv(Path(path), view, lo, hi),
                   lambda n: self.status.set(f'已导出 {n:,} 行：{path}'))
@@ -990,23 +1133,100 @@ class Analyzer:
             self.root.after_cancel(self.layout_handle)
             self.layout_handle = None
         self.closed = True
+        if self.file_drop is not None:
+            self.file_drop.close()
+        if self.event_resize_handle is not None:
+            self.root.after_cancel(self.event_resize_handle)
+            self.event_resize_handle = None
         self.progress.stop()
         self.trend.stop_panel_drag()
+        self.inspection.trend.stop_panel_drag()
         self.root.after_cancel(self.poll_handle)
         if self.refresh_handle is not None:
             self.root.after_cancel(self.refresh_handle)
-        if self.trend.pending is not None:
-            self.trend.after_cancel(self.trend.pending)
+        for chart in (self.trend, self.inspection.trend):
+            if chart.pending is not None:
+                chart.after_cancel(chart.pending)
         if destroy:
             self.root.destroy()
 
 
-def main():
-    root = tk.Tk()
-    app = Analyzer(root, config_dir=ROOT)
-    if len(sys.argv) > 1 and sys.argv[1]:
-        root.after(50, lambda: app.open_path(Path(sys.argv[1])))
-    root.mainloop()
+def launch_options(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--safe', action='store_true', help='不读取或写入显示配置')
+    parser.add_argument('--diagnostic', action='store_true', help='记录启动阶段')
+    parser.add_argument('path', nargs='?', type=lambda value: Path(value) if value else None)
+    return parser.parse_args(argv)
+
+
+def startup_logger(enabled):
+    raw_path = os.environ.get('IMTS_STARTUP_LOG') if enabled else None
+    if raw_path:
+        path = Path(raw_path)
+    elif enabled:
+        directory = Path(os.environ.get('LOCALAPPDATA') or Path.home()) / 'IMTS' / 'Diagnostics'
+        path = directory / f'Startup-{datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}.log'
+    else:
+        return lambda _message: None
+
+    def record(message):
+        try:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with path.open('a', encoding='utf-8') as f:
+                f.write(f'{datetime.now().isoformat(timespec="milliseconds")} python: {message}\n')
+        except OSError:
+            pass  # Diagnostics must never prevent the application from launching.
+    return record
+
+
+def main(argv=None, *, config_dir=None, version=None):
+    global ROOT
+    opts = launch_options(argv)
+    config_dir = Path(config_dir) if config_dir is not None else ROOT
+    record = startup_logger(opts.diagnostic)
+    root = None
+    try:
+        record(f'entry; Python {sys.version.split()[0]}; safe={opts.safe}')
+        root = tk.Tk()
+        record(f'Tk created; Tcl/Tk {root.tk.call("info", "patchlevel")}')
+        if opts.diagnostic:
+            default_report = root.report_callback_exception
+
+            def report_exception(kind, error, trace):
+                record(''.join(traceback.format_exception(kind, error, trace)))
+                default_report(kind, error, trace)
+
+            root.report_callback_exception = report_exception
+        app = Analyzer(root, config_dir=config_dir, safe_mode=opts.safe)
+        if version:
+            # The icon was loaded from the private runtime; browse from the EXE now.
+            ROOT = config_dir
+            root.title(root.title() + f' V{version}')
+        if root.tk.call('tk', 'windowingsystem') == 'win32':
+            try:
+                if __package__:
+                    from .viewer_windows import FileDrop
+                else:
+                    from viewer_windows import FileDrop
+                app.file_drop = FileDrop(root, app.dropped)
+                record('Explorer drop registered')
+            except OSError as exc:
+                record(f'Explorer drop unavailable: {exc}')
+        path = opts.path
+        if version and not opts.safe and path is None and (config_dir / 'lognew0154').is_dir():
+            path = config_dir / 'lognew0154'
+        if path is not None:
+            root.after(50, lambda: app.open_path(path))
+        root.update_idletasks()
+        if root.winfo_ismapped():
+            record('main window ready')
+        root.mainloop()
+        record('main loop ended')
+    except Exception:
+        record(traceback.format_exc())
+        if root is not None:
+            root.destroy()
+        raise
 
 
 if __name__ == '__main__':

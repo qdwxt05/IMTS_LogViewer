@@ -59,7 +59,6 @@ class DisplayMemoryTests(unittest.TestCase):
         e.move(second.id, first.id)
         e.page_size.set('7')
         e.toggle_picker()
-        ui.details.select(1)
         ui.root.update()
         positions = (310,210)
         for pane, pos in zip((ui.trend_content, ui.plot_split), positions):
@@ -71,7 +70,7 @@ class DisplayMemoryTests(unittest.TestCase):
 
         ui = self.launch()
         self.assertEqual(ui.tabs.select(), str(ui.trends))
-        self.assertEqual(ui.details.index('current'), 1)
+        self.assertEqual(ui.event_dock, 'bottom')
         self.assertEqual(tuple(p.sashpos(0) for p in (ui.trend_content, ui.plot_split)), positions)
         self.assertTrue(ui.custom_mode.get())
         self.assertFalse(ui.trend.split)

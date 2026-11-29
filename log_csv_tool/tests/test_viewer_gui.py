@@ -326,10 +326,9 @@ class InterfaceTests(unittest.TestCase):
             self.assertTrue(trend.canvas.find_withtag('ruler_handle'))
             px = lambda n: round(trend.margin + n * trend.plot_width() / 5)
             origin = (trend.lo, trend.hi)
-            ui.details.select(1)  # Switch to the signal-change tab first.
             trend.press(SimpleNamespace(x=px(5), y=9))
             trend.motion(SimpleNamespace(x=px(1), y=9))
-            self.assertEqual(ui.details.index(ui.details.select()), 0)
+            self.assertIn('nSeq=11', ui.value_table.set('sample-location', '3'))
             self.assertIn('nSeq=11', ui.hit_text.get())
             self.assertEqual(ui.value_table.item(ui.value_table.get_children()[0], 'values')[-1], '251')
             self.assertEqual((trend.lo, trend.hi), origin)
