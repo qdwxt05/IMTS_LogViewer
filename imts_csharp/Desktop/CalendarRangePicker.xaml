@@ -1,0 +1,20 @@
+<UserControl x:Class="Imts.Desktop.CalendarRangePicker"
+ xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+ xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+ xmlns:local="clr-namespace:Imts.Desktop" IsEnabled="False">
+ <StackPanel>
+  <WrapPanel>
+   <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+    <TextBlock Text="开始" VerticalAlignment="Center" Margin="0,0,5,0"/>
+    <DatePicker x:Name="StartDate" Width="133" VerticalContentAlignment="Center" Margin="0,0,5,0" Loaded="CalendarOnly" AutomationProperties.Name="开始日期" ToolTip="选择开始日期"/>
+    <local:TimeWheelPicker x:Name="StartTime" AutomationProperties.Name="开始时间"/>
+   </StackPanel>
+   <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
+    <TextBlock Text="结束" VerticalAlignment="Center" Margin="0,0,5,0"/>
+    <DatePicker x:Name="EndDate" Width="133" VerticalContentAlignment="Center" Margin="0,0,5,0" Loaded="CalendarOnly" AutomationProperties.Name="结束日期" ToolTip="选择结束日期"/>
+    <local:TimeWheelPicker x:Name="EndTime" AutomationProperties.Name="结束时间"/>
+   </StackPanel>
+  </WrapPanel>
+  <TextBlock x:Name="RangeError" Visibility="Collapsed" Foreground="#AA3030" TextWrapping="Wrap"/>
+ </StackPanel>
+</UserControl>

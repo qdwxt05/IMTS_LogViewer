@@ -6,6 +6,11 @@ namespace Imts;
 
 public record BindingSlot(Field Id, Field Value,int PresenceOffset=0,int PresenceLength=0);
 public record Signal(string Key,string Label,string Category,Field Field,short? DeviceId=null,BindingSlot[]? Slots=null) {
+    // Virtual mover/station channels follow an ID across slots. Their original
+    // member name must not imply that samples come from the first binding slot.
+    public string DisplayName=>DeviceId.HasValue&&(Key.StartsWith("mover/",StringComparison.Ordinal)||
+        Key.StartsWith("station/",StringComparison.Ordinal))?Key[(Key.LastIndexOf('/')+1)..]:Field.Name;
+    public string DisplayLabel=>DeviceId is short id?$"{DisplayName} [ID {id}]":DisplayName;
     internal double Read(ReadOnlySpan<byte> row) {
         if(Slots is null)return Field.Read(row);
         foreach(var slot in Slots)if(slot.Id.Read(row)==DeviceId&&
@@ -53,7 +58,9 @@ public sealed class TrendWindow {
     public double First{get;} public double Last{get;} public double Lo{get;private set;} public double Hi{get;private set;}
     public double Span=>Hi-Lo; public double Cursor{get;private set;}
     public TrendWindow(double first,double last,double cursor) {First=first;Last=Math.Max(first+1,last);Lo=First;Hi=Last;Move(cursor);}
-    public void Set(double lo,double span){span=Math.Clamp(span,1,Last-First);Lo=Math.Clamp(lo,First,Last-span);Hi=Lo+span;Move(Cursor);}
+    public void Set(double lo,double span)=>SetCore(lo,span,1);
+    public void SetSamples(long first,long last)=>SetCore(first-(first==last?.25:0),Math.Max(.5,last-first),.5);
+    void SetCore(double lo,double span,double minSpan){span=Math.Clamp(span,minSpan,Last-First);Lo=Math.Clamp(lo,First,Last-span);Hi=Lo+span;Move(Cursor);}
     public void Scroll(double sx){ if(sx<Lo)Set(sx,Span);else if(sx>Hi)Set(sx-Span,Span);Move(sx); }
     public void Move(double sx)=>Cursor=Math.Clamp(sx,Lo,Hi);
     public void Zoom(double fraction,double factor){double anchor=Lo+Span*fraction;double length=Math.Clamp(Span*factor,1,Last-First);Set(anchor-length*fraction,length);}
@@ -66,7 +73,7 @@ public sealed record Sample(DataBlock Block,int Index) {
     public long X=>Block.Start+Index;
     public double Value(Signal s)=>Block.Values.TryGetValue(s.Key,out var a)?a[Index]:double.NaN;
 }
-public sealed class DataView {
+public sealed partial class DataView {
     public bool Snapshot{get;private init;} public int? Period{get;private init;}
     public double EpochMs{get;private init;}
     public DataBlock[] Blocks{get;private init;}=[];

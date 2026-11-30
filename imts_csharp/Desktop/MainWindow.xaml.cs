@@ -41,6 +41,7 @@ public partial class MainWindow:Window {
         PanelPicker.SelectedIndex=0;foreach(var p in panels)Attach(p);
         InitializeInspection();
         PeriodInput.ItemsSource=new[]{"自动","1","2","4","5","8","10","20"};PeriodInput.Text="自动";
+        TrendCalendarRange.RangeApplied+=Render;
         Plot.Changed+=RefreshDetails;Plot.SizeChanged+=(_,_)=>Render();
         PlotLayout.SizeChanged+=(_,e)=>{if(e.WidthChanged&&eventsRight&&!eventsCollapsed)RightPane.Width=new(FitRightPane(rightSize));};
         DesktopEntry.Mark("CONFIG_BEGIN");LoadInitialConfiguration();DesktopEntry.Mark("CONFIG_END");
@@ -114,8 +115,8 @@ public partial class MainWindow:Window {
         if(DirectoryList is null||SearchBox is null||CategoryPicker is null)return;
         string q=SearchBox.Text.Trim();string? category=CategoryPicker.SelectedIndex>0?CategoryPicker.SelectedItem as string:null;
         var present=Target?.Items.Select(i=>i.Signal.Key).ToHashSet()??[];
-        DirectoryList.ItemsSource=directory.Where(s=>(category is null||s.Category==category)&&(q.Length==0||s.Label.Contains(q,StringComparison.OrdinalIgnoreCase)||s.Field.Name.Contains(q,StringComparison.OrdinalIgnoreCase)))
-            .Select(s=>new DirectoryItem(s,present.Contains(s.Key)?$"✓  {s.Label}":s.Label)).ToArray();
+        DirectoryList.ItemsSource=directory.Where(s=>(category is null||s.Category==category)&&(q.Length==0||s.DisplayLabel.Contains(q,StringComparison.OrdinalIgnoreCase)||s.Key.Contains(q,StringComparison.OrdinalIgnoreCase)||s.Category.Contains(q,StringComparison.OrdinalIgnoreCase)||s.Field.Name.Contains(q,StringComparison.OrdinalIgnoreCase)))
+            .Select(s=>new DirectoryItem(s,present.Contains(s.Key)?$"✓  {s.DisplayLabel}":s.DisplayLabel)).ToArray();
         UpdateAddButtons();
     }
     void DirectorySelectionChanged(object s,SelectionChangedEventArgs e)=>UpdateAddButtons();
@@ -178,7 +179,7 @@ public partial class MainWindow:Window {
             expansion.Drop+=(_,e)=>{if(e.Data.GetData(typeof(MonitorPanel)) is MonitorPanel source){MovePanel(source,panel);e.Handled=true;}};
             foreach(var item in panel.Items){
                 bool has=available.TryGetValue(item.Signal.Key,out var active);
-                string label=active?.Label??item.Label;
+                string label=(active??item.Signal).DisplayLabel;
                 var row=new DockPanel{LastChildFill=true};
                 var value=new TextBlock{Text="—",MinWidth=82,Margin=new(5,0,1,0),TextAlignment=TextAlignment.Right,VerticalAlignment=VerticalAlignment.Center,FontFamily=new("Consolas"),Foreground=(Brush)FindResource("Muted")};
                 value.SetBinding(FrameworkElement.ToolTipProperty,new System.Windows.Data.Binding(nameof(TextBlock.Text)){Source=value});
@@ -207,6 +208,7 @@ public partial class MainWindow:Window {
     static string Format(double n)=>double.IsFinite(n)?n.ToString("R",CultureInfo.InvariantCulture):"—";
     void RefreshDetails(){
         if(TimeCaption is null)return;
+        TrendCalendarRange?.Sync(view,range);
         Sample? hit=null;
         if(view is null||range is null||view.Blocks.Length==0)TimeCaption.Text="未载入采样";
         else {
@@ -226,7 +228,7 @@ public partial class MainWindow:Window {
         var lo=w.Lo;var hi=w.Hi;
         var result=await Task.Run(()=>{
             List<Change> found=[];var previous=new Dictionary<string,(long X,double Value,string Group)>();
-            foreach(var block in v.Blocks){var (a,z)=v.Slice(block,lo,hi);for(int i=a;i<=z;i++){long x=block.Start+i;foreach(var signal in sig){if(!block.Values.TryGetValue(signal.Key,out var values))continue;double current=values[i];if(!double.IsFinite(current)){previous.Remove(signal.Key);continue;}if(previous.TryGetValue(signal.Key,out var old)&&old.X+1==x&&old.Group==block.Piece.Group&&old.Value!=current)found.Add(new(v.Time(x),signal.Label,$"{Format(old.Value)} → {Format(current)}",x));previous[signal.Key]=(x,current,block.Piece.Group);if(found.Count>=2000)return found;}}}return found;
+            foreach(var block in v.Blocks){var (a,z)=v.Slice(block,lo,hi);for(int i=a;i<=z;i++){long x=block.Start+i;foreach(var signal in sig){if(!block.Values.TryGetValue(signal.Key,out var values))continue;double current=values[i];if(!double.IsFinite(current)){previous.Remove(signal.Key);continue;}if(previous.TryGetValue(signal.Key,out var old)&&old.X+1==x&&old.Group==block.Piece.Group&&old.Value!=current)found.Add(new(v.Time(x),signal.DisplayLabel,$"{Format(old.Value)} → {Format(current)}",x));previous[signal.Key]=(x,current,block.Piece.Group);if(found.Count>=2000)return found;}}}return found;
         });
         if(query==eventQueryId&&ReferenceEquals(v,view)){
             EventList.ItemsSource=result;

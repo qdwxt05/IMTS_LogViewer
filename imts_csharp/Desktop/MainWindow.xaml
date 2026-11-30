@@ -51,7 +51,7 @@
        <WrapPanel Margin="0,3,0,0"><Button x:Name="AddSelectedButton" Content="添加所选" Click="AddVariables" Background="#DDF3EE"/><Button x:Name="AddPageButton" Content="添加筛选结果" Click="AddPage"/><Button x:Name="AddCategoryButton" Content="添加整类" Click="AddCategory"/></WrapPanel>
       </StackPanel>
       <ListBox x:Name="DirectoryList" SelectionMode="Extended" SelectionChanged="DirectorySelectionChanged" MouseDoubleClick="AddDouble" KeyDown="DirectoryKey" BorderThickness="0" AutomationProperties.Name="可添加变量">
-       <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Caption}" ToolTip="{Binding Signal.Field.Name}" TextTrimming="CharacterEllipsis" Padding="1,2"/></DataTemplate></ListBox.ItemTemplate>
+       <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Caption}" ToolTip="{Binding Signal.DisplayLabel}" TextTrimming="CharacterEllipsis" Padding="1,2"/></DataTemplate></ListBox.ItemTemplate>
       </ListBox>
      </DockPanel>
      <GridSplitter x:Name="DirectorySplitter" Grid.Row="2" Height="7" HorizontalAlignment="Stretch" VerticalAlignment="Center" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Background="#D5E4E9" ToolTip="拖动调整两个变量列表高度"/>
@@ -70,6 +70,7 @@
      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"><Button x:Name="EventsToggleButton" Content="收起跳变" Click="ToggleEventsPane"/></StackPanel>
      <TextBlock x:Name="TimeCaption" Text="未载入采样" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
     </DockPanel>
+    <local:CalendarRangePicker x:Name="TrendCalendarRange" DockPanel.Dock="Top" Margin="3,0,2,3"/>
     <Grid x:Name="PlotLayout">
      <Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="180"/><ColumnDefinition x:Name="RightGap" Width="0"/><ColumnDefinition x:Name="RightPane" Width="0"/></Grid.ColumnDefinitions>
      <Grid.RowDefinitions><RowDefinition Height="*" MinHeight="125"/><RowDefinition x:Name="BottomGap" Height="8"/><RowDefinition x:Name="BottomPane" Height="164" MinHeight="90"/></Grid.RowDefinitions>
@@ -125,6 +126,7 @@
    <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Background="Transparent"/>
    <DockPanel Grid.Column="2">
     <TextBlock x:Name="InspectionTime" DockPanel.Dock="Top" VerticalAlignment="Center" Margin="3,4,0,8" Text="未载入采样"/>
+    <local:CalendarRangePicker x:Name="InspectionCalendarRange" DockPanel.Dock="Top" Margin="3,0,2,3"/>
     <Border Background="White" CornerRadius="8" BorderThickness="1" BorderBrush="{StaticResource Border}" Padding="5"><Grid>
      <local:TrendPlot x:Name="InspectionPlot"/>
      <TextBlock x:Name="InspectionEmpty" Text="未打开日志" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{StaticResource Muted}"/>

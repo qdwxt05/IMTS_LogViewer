@@ -13,11 +13,64 @@ using Imts;
 using Imts.Desktop;
 
 static class Smoke {
+    static int InstantRange(){
+        var folder=Directory.CreateTempSubdirectory("imts-instant-range-");
+        try {
+            var epoch=new DateTime(2026,11,29,23,59,30);
+            uint seconds=(uint)(epoch-DateTime.UnixEpoch).TotalSeconds;
+            var bytes=new byte[7000*Layout.Size];
+            for(int i=0;i<7000;i++){
+                var row=bytes.AsSpan(i*Layout.Size,Layout.Size);
+                BinaryPrimitives.WriteUInt32LittleEndian(row,seconds+(uint)(i/50));
+                BinaryPrimitives.WriteUInt32LittleEndian(row[4..],(uint)(i%50*20));
+                BinaryPrimitives.WriteInt32LittleEndian(row[8..],i+1);
+            }
+            File.WriteAllBytes(Path.Combine(folder.FullName,"rec_1.txt"),bytes);
+            var data=DataView.Build(LogCatalog.Open(folder.FullName,20),null,[]);
+            var viewport=new TrendWindow(data.Lo,data.Hi,data.Lo);
+            var picker=new CalendarRangePicker();
+            int applied=0;picker.RangeApplied+=()=>{applied++;picker.Sync(data,viewport);};
+            picker.Sync(data,viewport);
+            Check(picker.FindName("ApplyRange") is null,"explicit range button is removed");
+            var start=(TimeWheelPicker)picker.FindName("StartTime"); var end=(TimeWheelPicker)picker.FindName("EndTime");
+            var endDate=(DatePicker)picker.FindName("EndDate");
+            var input=(TextBox)start.FindName("ClockText");
+            void Click(Button button)=>button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            end.Text="23:59:39";
+            endDate.SelectedDate=epoch.Date;
+            Check(viewport.Lo==0&&viewport.Hi==499,"calendar selection takes effect immediately");
+            int before=applied;
+            input.Text="23:59:";
+            Check(applied==before&&viewport.Hi==499,"incomplete clock leaves plot alone");
+            input.Text="23:59:45";
+            Check(applied==before+1&&viewport.Lo==750&&viewport.Hi==3799&&end.Text=="00:00:45"&&endDate.SelectedDate==epoch.AddDays(1).Date,"full typed clock applies and shifts end by one minute across midnight");
+            input.Text="25:00:00";
+            Check(applied==before+1&&viewport.Lo==750,"invalid clock does not change viewport");
+            input.Text="23:59:45";
+            before=applied;
+            Click((Button)end.FindName("OpenButton"));
+            var columns=(System.Windows.Controls.Primitives.UniformGrid)end.FindName("WheelColumns");
+            Check(columns.Children.Count==3&&columns.Children.Cast<StackPanel>().All(c=>c.Children.Count==8),"three seven-position wheels");
+            Click((Button)((StackPanel)columns.Children[2]).Children[5]);
+            Check(applied==before&&end.Text=="00:00:45","unconfirmed wheel movement leaves plot alone");
+            Click((Button)end.FindName("ConfirmTime"));
+            Check(applied==before+1&&end.Text=="00:00:46"&&viewport.Hi==3849,"wheel confirmation immediately updates plot");
+            viewport.Set(0,viewport.Last);picker.Sync(data,viewport);
+            Check(start.Text=="23:59:30"&&end.Text=="00:01:49","viewport changes update both edits without committing them");
+            viewport.Set(1500,viewport.Last-1500);picker.Sync(data,viewport);
+            end.Text="00:01:20";
+            input.Text="00:01:30";
+            Check(viewport.Lo==6000&&viewport.Hi==data.Hi&&end.Text=="00:02:30","one-minute correction is retained even past the last sample");
+            Console.WriteLine("PASS: immediate date, typed time, wheel confirmation, midnight correction, invalid input and viewport sync");
+            return 0;
+        } finally {folder.Delete(true);}
+    }
     static void Check(bool condition,string item){if(!condition)throw new InvalidOperationException(item);}
     [STAThread] public static int Main(string[] args){
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         var app=new App();app.InitializeComponent();app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
         if(args[0]=="--perf"){try{return Perf(args[1]);}finally{app.Shutdown();}}
+        if(args[0]=="--instant-range"){try{return InstantRange();}finally{app.Shutdown();}}
         var testDir=Directory.CreateTempSubdirectory("imts-ui-test-");
         var config=Path.Combine(testDir.FullName,"display.json");
         var v103=Path.Combine(testDir.FullName,"v103.json");
@@ -26,6 +79,27 @@ static class Smoke {
         try {
             var load=typeof(MainWindow).GetMethod("Load",BindingFlags.Instance|BindingFlags.NonPublic)!;
             Wait((Task)load.Invoke(window,[args[0],null])!);
+            var timeline=(CalendarRangePicker)window.FindName("TrendCalendarRange");
+            var startDate=(DatePicker)timeline.FindName("StartDate"); var endDate=(DatePicker)timeline.FindName("EndDate");
+            var startClock=(TimeWheelPicker)timeline.FindName("StartTime"); var endClock=(TimeWheelPicker)timeline.FindName("EndTime");
+            var viewport=(TrendWindow)GetField("range"); var data=(DataView)GetField("view");
+            void CheckTimeline(string item){
+                var expected=data.VisibleCalendarRange(viewport.Lo,viewport.Hi)!.Value;
+                Check(startDate.SelectedDate==expected.First.Date&&endDate.SelectedDate==expected.Last.Date&&
+                    startClock.Text==expected.First.ToString("HH:mm:ss",System.Globalization.CultureInfo.InvariantCulture)&&
+                    endClock.Text==expected.Last.ToString("HH:mm:ss",System.Globalization.CultureInfo.InvariantCulture),item);
+            }
+            CheckTimeline("default calendar range matches viewport");
+            var initial=viewport.Span;
+            viewport.Zoom(.5,.1);Method("RefreshDetails").Invoke(window,null);
+            Check(viewport.Span<initial,"test zoom reduced span");CheckTimeline("zoom sync updates date/time inputs");
+            Method("FullRange").Invoke(window,[window,new RoutedEventArgs()]);CheckTimeline("full range restores visible dates");
+            var initialDirectory=(ListBox)window.FindName("DirectoryList");
+            Check(initialDirectory.Items.Count>0&&initialDirectory.Items.Cast<object>().All(entry=>{
+                var type=entry.GetType();var signal=(Signal)type.GetProperty("Signal")!.GetValue(entry)!;
+                var caption=(string)type.GetProperty("Caption")!.GetValue(entry)!;
+                return caption==signal.DisplayLabel||caption=="✓  "+signal.DisplayLabel;
+            }),"manual variable directory uses original identifiers");
             var model=(ObservableCollection<MonitorPanel>)typeof(MainWindow).GetField("panels",BindingFlags.Instance|BindingFlags.NonPublic)!.GetValue(window)!;
             Check(model[0].Items.Count>1&&model[1].Items.Count>0,"two seeded PDO groups");
             var picker=(ComboBox)window.FindName("PanelPicker");
@@ -51,7 +125,7 @@ static class Smoke {
             var pane=(FrameworkElement)window.FindName("EventsPane");
             Wait((Task)Method("QueryEvents").Invoke(window,null)!);
             var result=events.ItemsSource;Check(events.Items.Count>0,"non-PDO jumps remain available");
-            Check(events.Items.Cast<object>().All(hit=>(string?)hit.GetType().GetProperty("Name")?.GetValue(hit)==extra.Label),"mixed lookup excludes PDO on both lines");
+            Check(events.Items.Cast<object>().All(hit=>(string?)hit.GetType().GetProperty("Name")?.GetValue(hit)==extra.DisplayLabel),"mixed lookup excludes PDO on both lines");
             var root=(FrameworkElement)window.Content;
             void ArrangeWindow(double width=1340){root.Measure(new Size(width,835));root.Arrange(new Rect(0,0,width,835));root.UpdateLayout();}
             var eventsToggle=(Button?)window.FindName("EventsToggleButton");
@@ -183,8 +257,17 @@ static class Smoke {
             foreach(string line in new[]{"线体 1 PDO","线体 2 PDO"}){
                 Choose(line);
                 Check(groupList.Items.Count==30&&groupList.Items.Cast<object>().Where(Shown).Select(Key).Select(k=>k[^2..]).SequenceEqual(new[]{"00","01","02","03"}),"each PDO group exposes all 30 slots and checks only the first four");
+                Check(groupList.Items.Cast<object>().All(r=>(string)Prop(r,"Label")==Key(r)),"grouped PDO shows complete original identifiers");
                 Check(groupList.Items.Cast<object>().All(r=>State(r) is "有数据" or "全零"),"unchecked PDO still reports sample state");
             }
+            var groupedTimeline=(CalendarRangePicker)window.FindName("InspectionCalendarRange");
+            var groupedStart=(DatePicker)groupedTimeline.FindName("StartDate");
+            Check(groupedTimeline.IsEnabled&&groupedStart.SelectedDate.HasValue,"calendar range is available on grouped trends");
+            var groupedRange=(TrendWindow)GetField("inspectionRange");
+            groupedRange.Zoom(.75,.08);Method("RefreshInspectionValues").Invoke(window,null);
+            var groupData=(DataView)GetField("inspectionView");
+            var groupBounds=groupData.VisibleCalendarRange(groupedRange.Lo,groupedRange.Hi)!.Value;
+            Check(groupedStart.SelectedDate==groupBounds.First.Date&&((TimeWheelPicker)groupedTimeline.FindName("StartTime")).Text==groupBounds.First.ToString("HH:mm:ss",System.Globalization.CultureInfo.InvariantCulture),"grouped timeline follows its own viewport");
             void CheckDefaultId(){
                 var ids=System.Windows.Data.CollectionViewSource.GetDefaultView(groupList.ItemsSource).Groups!.Cast<System.Windows.Data.CollectionViewGroup>().ToArray();
                 Check(ids.Length>1,"device-specific headers plus raw slots");
@@ -193,6 +276,7 @@ static class Smoke {
             }
             Choose("入口");
             Check(System.Windows.Data.CollectionViewSource.GetDefaultView(groupList.ItemsSource).Groups is {Count:>1},"entry rows grouped with ID sections");
+            Check(groupList.Items.Cast<object>().Any(r=>(string)Prop(r,"Label")=="entry0_nStep"),"grouped entry step retains original identifier");
             CheckDefaultId();
             Check(groupList.Items.Cast<object>().Any(r=>State(r)=="全零"),"zero-only raw field is not missing");
             var first=groupList.Items[0];var dataState=State(first);

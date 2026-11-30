@@ -24,9 +24,9 @@ public partial class MainWindow {
             this.item=item;Section=section;
             item.PropertyChanged+=(_,e)=>{if(e.PropertyName==nameof(MonitorItem.Shown))Changed(nameof(Shown));};
         }
-        public string Label=>item.Label.StartsWith(Section.Name+" · ",StringComparison.Ordinal)?item.Label[(Section.Name.Length+3)..]:item.Label;
+        public string Label=>item.Signal.DisplayName;
         public string Key=>item.Signal.Key;
-        public string Description=>$"{item.Label}\n{Key}";
+        public string Description=>$"{Label}\n{Key}";
         public Brush Color=>TrendPlot.Ink(item);
         public bool Shown {get=>item.Shown;set=>item.Shown=value;}
         public Coverage? DataState {get;private set;}
@@ -61,6 +61,7 @@ public partial class MainWindow {
     void InitializeInspection(){
         InspectionPicker.ItemsSource=InspectionGroups;
         InspectionPicker.SelectedIndex=0;
+        InspectionCalendarRange.RangeApplied+=RenderInspection;
         InspectionPlot.Changed+=RefreshInspectionValues;
     }
     void InspectionChanged(object sender,SelectionChangedEventArgs e){if(Inspecting)_=LoadInspection();}
@@ -79,6 +80,7 @@ public partial class MainWindow {
         inspectionPanel=null;inspectionView=null;inspectionRange=null;inspectionRows=[];inspectionSections=[];inspectionState=[];inspectionCategory=null;
         InspectionList.ItemsSource=null;
         InspectionTime.Text="未载入采样";
+        InspectionCalendarRange?.Sync(null,null);
         InspectionEmpty.Text=message;InspectionEmpty.ToolTip=null;InspectionEmpty.Visibility=Visibility.Visible;
         InspectionPlot.Set(null,null,[]);
         UpdateTrendButtons();
@@ -180,6 +182,7 @@ public partial class MainWindow {
         RefreshInspectionValues();UpdateTrendButtons();
     }
     void RefreshInspectionValues(){
+        InspectionCalendarRange?.Sync(inspectionView,inspectionRange);
         var hit=inspectionView?.Find(inspectionRange?.Cursor??0);
         InspectionTime.Text=inspectionView is {} data&&inspectionRange is {} time&&data.Blocks.Length>0?
             hit is null?$"{data.Time(time.Cursor)}   ·   无采样":$"{data.Time(time.Cursor)}   ·   {hit.Name}   ·   行 {hit.Row:N0}   ·   nSeq {hit.Sequence}   ·   PLC {Layout.LocalTime(hit.Block.Seconds[hit.Index])}":"未载入采样";

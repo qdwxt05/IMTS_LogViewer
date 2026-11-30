@@ -61,7 +61,14 @@ public sealed class TrendPlot:FrameworkElement {
             var (panel,items)=panels[j];double y=j*height,top=y+28,bottom=y+height-9;if(bottom<=top)break;
             PaintText(dc,panel.Name,12,y+4,Text,13);
             double legendX=Math.Min(270,ActualWidth*.38);
-            foreach(var item in items.Take(8)) {if(legendX+80>ActualWidth)break;dc.DrawLine(InkPen(item),new(legendX,y+13),new(legendX+13,y+13));PaintText(dc,ShortLabel(item.Signal),legendX+17,y+4,Muted,10);legendX+=100;}
+            foreach(var item in items.Take(8)){
+                double remaining=ActualWidth-legendX-22;if(remaining<30)break;
+                var title=new FormattedText(item.Signal.DisplayLabel,CultureInfo.CurrentUICulture,FlowDirection.LeftToRight,Mono,10,Muted,VisualTreeHelper.GetDpi(this).PixelsPerDip){
+                    MaxTextWidth=remaining,MaxLineCount=1,Trimming=TextTrimming.CharacterEllipsis
+                };
+                dc.DrawLine(InkPen(item),new(legendX,y+13),new(legendX+13,y+13));
+                dc.DrawText(title,new(legendX+17,y+5));legendX+=title.WidthIncludingTrailingWhitespace+30;
+            }
             var bounds=items.SelectMany(item=>slice.Where(s=>s.Block.Values.ContainsKey(item.Signal.Key)).Select(s=>Extrema(s.Block,item.Signal.Key,s.Slice.First,s.Slice.Last))).ToArray();
             var low=bounds.Where(b=>b.Min< double.PositiveInfinity).Select(b=>b.Min).DefaultIfEmpty(0).Min();
             var high=bounds.Where(b=>b.Max> double.NegativeInfinity).Select(b=>b.Max).DefaultIfEmpty(1).Max();
@@ -116,7 +123,6 @@ public sealed class TrendPlot:FrameworkElement {
             if(j==0){var triangle=new StreamGeometry();using(var ctx=triangle.Open()){ctx.BeginFigure(new(x-6,top-8),true,true);ctx.LineTo(new(x+6,top-8),true,false);ctx.LineTo(new(x,top),true,false);}triangle.Freeze();dc.DrawGeometry(Teal,null,triangle);}
         }
     }
-    static string ShortLabel(Signal signal){var key=signal.Key;if(key.StartsWith("line0_pdo")||key.StartsWith("line3_pdo"))return $"L{(key[4]=='3'?2:1)} PDO[{key[^2..]}]";var s=signal.Label.Split(" · ").Last();return s.Length>13?s[..12]+"…":s;}
     static (double Min,double Max) Extrema(DataBlock block,string key,int first,int last) {
         var (min,max)=block.Index[key].Value.Range(first,last);var a=block.Values[key];
         return min<0?(double.PositiveInfinity,double.NegativeInfinity):(a[min],a[max]);

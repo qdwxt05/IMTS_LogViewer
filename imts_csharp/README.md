@@ -7,8 +7,10 @@
 1. 完整解压 Windows x64 多文件包，双击 `IMTS.LogWorkbench.exe`。不要只复制 EXE；无需单独安装 .NET 或 Python。
 2. 打开或拖入单个控制器的日志目录，或打开单个 `rec_编号.txt` / `log_编号.txt`。只读取日志，不连接 PLC。
 3. 「趋势与快照」是手动分图：先选目标图。双击变量添加单条，或 Ctrl / Shift 多选后点「添加所选」。「添加筛选结果」包括滚动区域外的匹配项；「添加整类」忽略搜索，选「全部分类」时不可用。同图不重复添加。
+   - 两页均显示原始变量名。固定槽用完整字段标识，如 `line0_pdo00`；按 ID 跟踪的动子／工位使用原始成员名，如 `nCuPos`，由分组或 `[ID 3]` 区分。
 4. 在「已添加变量」里，复选框控制绘制，点击变量名称才是选中。多选后可点击「删除所选」或按 Delete。未勾选的行仍显示标尺值。分图一级取消会取消全部子项，但不移除变量；从半选点击一级会全选。
 5. 滚轮以鼠标所在时间为中心缩放；拖普通图面平移；拖标尺线定位。图内左右键移动一采样。无采样或变量不可用时显示 `—`。标尺时间、文件、物理行和 nSeq 在图上方。
+   - 日期和时间分开选：日历选日期，时钟弹出时、分、秒三列，也可输入 `HH:mm:ss`。选完日期、确认滚轮时间或输入完整时间后立即生效，范围包含结束秒。开始晚于结束时，结束自动设为开始后 1 分钟（跨天时也更新日期）。缩放和平移自动刷新起止值。快照和周期未知时使用 PLC 原始秒时间定位，不改变图轴单位。
 6. 「变量目录」可收起，为已添加变量和标尺值腾空间；展开恢复原高度和筛选。展开时可拖动分隔条，两列表独立滚动。信号跳变用「移到右侧／移到下侧」切换停靠，图表上方可「收起跳变／展开跳变」。收起时让出图表空间，展开后保留停靠位置、尺寸和结果；双击跳变可定位。查找跳变仅扫描图窗内已显示的非 PDO 信号，PDO 曲线、标尺和导出不受影响。分图支持改名、改色、删除、拖动排序。图面滚轮仍用于缩放；按住 Shift 滚轮或拖动右侧滚动条查看其它分图。
 7. 「按类分组」为独立排查页。选类即可查看全部定义字段、识别到的设备 ID 和已配置的 ID，不写入手动分图。PDO 每线显示全部 30 个通道，默认勾前 4 个。动子、工位、入口、出口按 ID 分组，默认只勾编号最小的已记录 ID；没有已记录 ID 时默认勾原始槽位。每组可展开，可整组或逐条勾选。入口、出口改号时按每行实际 ID 取值；同 ID 出现在不同槽时保留各槽曲线。其它类别默认全勾。未勾选也显示在列表里，并保留数据状态与标尺值。「全零」表示存在有效样本但全部为 0；「无有效数据」表示当前数据源内没有有效样本，不代表设备故障。选中不同文件或片段会重新计算状态。
 8. 「日志总览」查看片段及诊断；双击有效片段进入趋势。「总 CSV」导出选中有效片段或全部连续卷（不含快照），输出与旧版同列序的 456 列。「图窗 CSV」导出窗内原始行及已显示变量。CSV 不覆盖已有文件。
@@ -34,6 +36,9 @@ python -B imts_csharp/Checks/python_baseline.py "$env:TEMP/imts-baseline.tsv"
 dotnet run -c Release --project imts_csharp/Checks -- "$env:TEMP/imts-baseline.tsv"
 $sample = (Get-ChildItem .\Logs -Directory | Select-Object -First 1).FullName
 dotnet run -c Release --project imts_csharp/DesktopChecks -- $sample
+dotnet run -c Release --project imts_csharp/Checks -- --time-range
+dotnet run -c Release --project imts_csharp/Checks -- --raw-names
+dotnet run -c Release --project imts_csharp/DesktopChecks -- --instant-range
 dotnet build -c Release imts_csharp/Checks
 python -B imts_csharp/Checks/compare_total.py (Get-Command dotnet).Source (Resolve-Path imts_csharp/Checks/bin/Release/net8.0/Checks.dll).Path
 dotnet run -c Release --project imts_csharp/DesktopChecks -- --perf $sample

@@ -2,6 +2,53 @@ using Imts;
 
 static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
 if (args.Length == 0) throw new ArgumentException("Supply comparison rows as a TSV file.");
+if(args[0]=="--raw-names"){
+    Check(Layout.Fields.All(f=>SignalDirectory.Raw(f).DisplayName==f.Name),"all raw fields keep their complete original identifier");
+    var mover=SignalDirectory.Resolve("mover/3/nCuPos")!;
+    var station=SignalDirectory.Resolve("station/2/nStationID")!;
+    Check(mover.DisplayName=="nCuPos"&&mover.DisplayLabel=="nCuPos [ID 3]"&&station.DisplayName=="nStationID","dynamic devices use the original member without pretending to be a fixed slot");
+    var io=new SignalScan([],[[2],[2],[],[],[],[]]);
+    var group=SignalDirectory.Inspect(io,[],"入口").First();
+    Check(group.Signals.Where(s=>s.Key.EndsWith("/nStep")).Select(s=>s.DisplayName).SequenceEqual(new[]{"entry0_nStep","entry1_nStep"}),"duplicate IDs retain distinct original slot names");
+    Check(SignalDirectory.Resolve("entry0_nStep")!.Label=="entry0_nStep","existing CSV label stays unchanged");
+    Console.WriteLine("PASS: all raw field names, dynamic device members and duplicate ID slot names");return;
+}
+if(args[0]=="--time-range"){
+    var dir=Directory.CreateTempSubdirectory("imts-axis-test-");
+    try {
+        var epoch=new DateTime(2026,11,29,23,59,58);
+        uint sec=(uint)(epoch-DateTime.UnixEpoch).TotalSeconds;
+        var raw=new byte[1200*Layout.Size];
+        for(int j=0;j<1200;j++){
+            var row=raw.AsSpan(j*Layout.Size,Layout.Size);
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(row,sec+(uint)(j/250));
+            System.Buffers.Binary.BinaryPrimitives.WriteUInt32LittleEndian(row[4..],(uint)(j*4%1000));
+            System.Buffers.Binary.BinaryPrimitives.WriteInt32LittleEndian(row[8..],j+1);
+        }
+        var rec=Path.Combine(dir.FullName,"rec_1.txt"); var log=Path.Combine(dir.FullName,"log_1.txt");
+        File.WriteAllBytes(rec,raw); File.WriteAllBytes(log,raw);
+        var catalog=LogCatalog.Open(dir.FullName,4);
+        foreach(var data in new[]{DataView.Build(catalog,null,[]),DataView.Build(catalog,"log_1.txt",[])}){
+            var win=new TrendWindow(data.Lo,data.Hi,data.Lo);
+            Check(data.VisibleCalendarRange(win.Lo,win.Hi)==(epoch,epoch.AddSeconds(4)),"full calendar range");
+            Check(data.TryCalendarWindow(epoch.AddSeconds(1),epoch.AddSeconds(2),out var first,out var last,out _),"cross-midnight range");
+            Check(first==data.Lo+250&&last==data.Lo+749,"end second is inclusive");
+            win.Set(first,last-first);
+            Check(data.VisibleCalendarRange(win.Lo,win.Hi)==(epoch.AddSeconds(1),epoch.AddSeconds(2)),"applied range follows viewport");
+            win.Zoom(.5,.25);
+            Check(data.VisibleCalendarRange(win.Lo,win.Hi)==(epoch.AddSeconds(1),epoch.AddSeconds(2)),"fractional zoom");
+            win.Set(data.Lo+1000,100);
+            Check(data.VisibleCalendarRange(win.Lo,win.Hi)==(epoch.AddSeconds(4),epoch.AddSeconds(4)),"pan to same-second view");
+            Check(data.TryCalendarWindow(epoch.AddSeconds(4),epoch.AddSeconds(4),out first,out last,out _)&&first==data.Lo+1000&&last==data.Hi,"single-second range");
+            Check(!data.TryCalendarWindow(epoch.AddSeconds(4),epoch,out _,out _,out _),"reject reversed dates");
+            Check(!data.TryCalendarWindow(epoch.AddDays(1),epoch.AddDays(1),out _,out _,out _),"reject outside log");
+        }
+        File.WriteAllBytes(log,raw[..(750*Layout.Size)]);
+        var unknown=DataView.Build(LogCatalog.Open(log),"log_1.txt",[]);
+        Check(unknown.Period is null&&unknown.TryCalendarWindow(epoch.AddSeconds(2),epoch.AddSeconds(2),out var a0,out var z0,out _)&&a0==unknown.Lo+500&&z0==unknown.Lo+749,"unknown period uses PLC seconds");
+    } finally {dir.Delete(true);}
+    Console.WriteLine("PASS: range, cross midnight, snapshot, viewport, unknown period");return;
+}
 if(args[0]=="--total"){
     var catalog=LogCatalog.Open(args[1]);
     int? id=args.Length<4?null:int.Parse(args[3]);
