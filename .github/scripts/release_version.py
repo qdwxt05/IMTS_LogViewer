@@ -24,6 +24,10 @@ SSH_ARCHIVE = 'SSHLogDownloader-win-x64.zip'
 SSH_SOURCE_NAME = 'SSH日志下载器.exe'
 SSH_ASSET_NAME = 'SSHLogDownloader-win-x64.exe'
 SSH_DIGEST = 'sha256:dd578292a68d325d826d8c417609af2363733c0f0d255cec16a896e9b72210f6'
+EDITION_LABEL = {'CS': 'C# .NET 8', 'Py': 'Python'}
+# Only the C# edition carries GitHub's "Latest" badge; Python releases are always marked
+# non-latest so a later Python publication can never steal the badge from C#.
+LATEST_EDITION = 'CS'
 
 
 def version_parts(version):
@@ -76,12 +80,22 @@ def plan(branch, previous_commit, verify_only):
     with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as output:
         output.write(f'version={current}\nprefix={prefix}\ntag={tag or ""}\n')
 
-
 def analyzer_name(prefix, version):
     version_parts(version)
-    if prefix not in ('CS', 'Py'):
+    if prefix not in EDITION_LABEL:
         raise ValueError('Invalid edition prefix')
-    return f'IMTS-{prefix}-V{version}.zip'
+    return f'IMTS_LogViewer_{prefix}_V{version}.zip'
+
+
+def release_title(prefix, version):
+    version_parts(version)
+    if prefix not in EDITION_LABEL:
+        raise ValueError('Invalid edition prefix')
+    return f'{prefix}_V{version}'
+
+
+def latest_flag(prefix):
+    return 'true' if prefix == LATEST_EDITION else 'false'
 
 
 def python_checks():
@@ -153,15 +167,29 @@ def releases_for_tag(repo, tag):
     return [release for page in pages for release in page if release['tag_name'] == tag]
 
 
-def release_notes(files):
-    return (f'IMTS Windows x64\n\n- `{files[0].name}`: analyzer package.\n'
-            f'- `{SSH_ASSET_NAME}`: standalone SSH log downloader.\n\n'
+def release_notes(files, prefix):
+    return (f'IMTS 磁驱日志分析器 · {EDITION_LABEL[prefix]} Windows x64。\n\n'
+            f'- `{files[0].name}`：分析器发布包。\n'
+            f'- `{SSH_ASSET_NAME}`：独立 SSH 日志下载器，无需解压。\n\n'
             '<!-- managed-by-imts-release-workflow -->')
 
 
-def publish(repo, tag, commit, files):
+def private_repo(repo):
     if gh_json(f'repos/{repo}').get('private') is not True:
         raise ValueError('Automatic publication requires a private repository')
+
+
+def expected_assets(files):
+    return {f.name: (f.stat().st_size, file_digest(f)) for f in files}
+
+
+def asset_matches(asset, expected):
+    return (asset['state'] == 'uploaded' and asset['name'] in expected and
+            (asset['size'], asset.get('digest')) == expected[asset['name']])
+
+
+def publish(repo, tag, commit, files, prefix):
+    private_repo(repo)
     existing = releases_for_tag(repo, tag)
     if len(existing) > 1:
         raise ValueError(f'Multiple release records for {tag}')
@@ -172,19 +200,19 @@ def publish(repo, tag, commit, files):
     refs = gh_json(f'repos/{repo}/git/matching-refs/tags/{tag}')
     if any(ref['ref'] == f'refs/tags/{tag}' and ref['object']['sha'] != commit for ref in refs):
         raise ValueError(f'Existing {tag} points to a different commit')
-    notes = release_notes(files)
+    notes = release_notes(files, prefix)
+    latest = latest_flag(prefix)
     if record is None:
         gh('release', 'create', tag, '--repo', repo, '--target', commit,
-           '--title', tag, '--notes', notes, '--draft', '--latest=false')
+           '--title', tag, '--notes', notes, '--draft', f'--latest={latest}')
         record, = releases_for_tag(repo, tag)
     if not record['draft'] or record['target_commitish'] != commit or record['name'] != tag or record['body'] != notes:
         raise ValueError(f'Refusing to change an unrelated draft: {tag}')
     endpoint = f'repos/{repo}/releases/{record["id"]}'
-    expected = {f.name: (f.stat().st_size, file_digest(f)) for f in files}
+    expected = expected_assets(files)
 
     def matches(asset):
-        return (asset['state'] == 'uploaded' and asset['name'] in expected and
-                (asset['size'], asset.get('digest')) == expected[asset['name']])
+        return asset_matches(asset, expected)
 
     assets = {a['name']: a for a in gh_json(endpoint + '/assets?per_page=100')}
     if assets.keys() - expected.keys():
@@ -197,9 +225,8 @@ def publish(repo, tag, commit, files):
     verified = gh_json(endpoint + '/assets?per_page=100')
     if len(verified) != 2 or {a['name'] for a in verified} != expected.keys() or not all(map(matches, verified)):
         raise ValueError(f'Attachment checksum mismatch; {tag} left as a draft')
-    if gh_json(f'repos/{repo}').get('private') is not True:
-        raise ValueError('Repository is no longer private')
-    gh('release', 'edit', tag, '--repo', repo, '--draft=false', '--latest=false')
+    private_repo(repo)
+    gh('release', 'edit', tag, '--repo', repo, '--draft=false', f'--latest={latest}')
     published = gh_json(endpoint)
     after = gh_json(endpoint + '/assets?per_page=100')
     if (published['draft'] or published['name'] != tag or len(after) != 2 or
@@ -208,11 +235,49 @@ def publish(repo, tag, commit, files):
     print(f'Published {tag} with both verified assets')
 
 
+def republish(repo, tag, files, prefix):
+    """Rename the attachments and title of an already published release in place.
+
+    The version, tag and target commit stay untouched: only the asset names, the
+    release body and the Latest badge are brought in line with the current rules.
+    """
+    private_repo(repo)
+    existing = releases_for_tag(repo, tag)
+    if len(existing) != 1:
+        raise ValueError(f'Expected exactly one release for {tag}, found {len(existing)}')
+    record = existing[0]
+    if record['draft']:
+        raise ValueError(f'{tag} is still a draft; publish it instead of republishing')
+    endpoint = f'repos/{repo}/releases/{record["id"]}'
+    expected = expected_assets(files)
+    if len(expected) != 2:
+        raise ValueError(f'Republishing {tag} must ship exactly two assets')
+    for stale in gh_json(endpoint + '/assets?per_page=100'):
+        if stale['name'] not in expected:
+            print(f'Deleting stale attachment {stale["name"]}')
+            gh('api', '-X', 'DELETE', endpoint + f'/assets/{stale["id"]}', '--silent')
+    for name, (size, digest) in expected.items():
+        asset = next((a for a in gh_json(endpoint + '/assets?per_page=100') if a['name'] == name), None)
+        if not asset or not asset_matches(asset, expected):
+            args = ['--clobber'] if asset else []
+            gh('release', 'upload', tag, str(next(f for f in files if f.name == name)), '--repo', repo, *args)
+    notes = release_notes(files, prefix)
+    latest = latest_flag(prefix)
+    gh('release', 'edit', tag, '--repo', repo, '--title', tag, '--notes', notes, f'--latest={latest}')
+    published = gh_json(endpoint)
+    after = gh_json(endpoint + '/assets?per_page=100')
+    if (published['draft'] or published['name'] != tag or published['body'] != notes or
+            len(after) != 2 or {a['name'] for a in after} != expected.keys() or
+            not all(asset_matches(a, expected) for a in after)):
+        raise ValueError(f'Republished release {tag} failed readback')
+    print(f'Republished {tag} with {sorted(expected)}')
+
+
 def finish(prefix, version, out, repo, commit, verify_only):
     if not SHA.fullmatch(commit) or run('git', 'rev-parse', 'HEAD', capture=True).strip() != commit:
         raise ValueError('Release commit must match the checkout')
     filename = analyzer_name(prefix, version)
-    tag = f'{prefix}_V{version}'
+    tag = release_title(prefix, version)
     archive, downloader = out / SSH_ARCHIVE, out / SSH_ASSET_NAME
     gh('release', 'download', SSH_TAG, '--repo', repo, '--pattern', SSH_ARCHIVE, '--output', str(archive), '--clobber')
     extract_ssh(archive, downloader, SSH_DIGEST)
@@ -222,7 +287,46 @@ def finish(prefix, version, out, repo, commit, verify_only):
     if verify_only:
         print(f'Verified {tag} (no publication)')
     else:
-        publish(repo, tag, commit, files)
+        publish(repo, tag, commit, files, prefix)
+
+
+def rename_published(prefix, version, out, repo, verify_only):
+    """Re-upload an already published release under the current file-name rule.
+
+    The bytes are taken from the existing release, so no rebuild is involved and
+    the published analyzer keeps its checksum; only the file name, the release
+    title/body and the Latest badge change.
+    """
+    tag = release_title(prefix, version)
+    record, = releases_for_tag(repo, tag) or [None]
+    if record is None:
+        raise ValueError(f'No published release for {tag}')
+    if record['draft']:
+        raise ValueError(f'{tag} is still a draft; publish it instead of republishing')
+    out.mkdir(parents=True, exist_ok=True)
+    name = analyzer_name(prefix, version)
+    target = out / name
+    if not target.is_file():
+        current = [a['name'] for a in gh_json(f'repos/{repo}/releases/{record["id"]}/assets?per_page=100')
+                   if a['name'].endswith('.zip') and a['name'] != SSH_ARCHIVE]
+        if len(current) != 1:
+            raise ValueError(f'{tag} must carry exactly one analyzer ZIP, found {current}')
+        print(f'Renaming {current[0]} -> {name}')
+        gh('release', 'download', tag, '--repo', repo, '--pattern', current[0], '--output', str(target), '--clobber')
+    downloader = out / SSH_ASSET_NAME
+    if not downloader.is_file():
+        archive = out / SSH_ARCHIVE
+        gh('release', 'download', SSH_TAG, '--repo', repo, '--pattern', SSH_ARCHIVE, '--output', str(archive), '--clobber')
+        extract_ssh(archive, downloader, SSH_DIGEST)
+    files = [target, downloader]
+    for f in files:
+        if not f.is_file():
+            raise ValueError(f'Missing {f}')
+        print(f'{f.name} {file_digest(f)}')
+    if verify_only:
+        print(f'Verified {tag} (no republication)')
+        return
+    republish(repo, tag, files, prefix)
 
 
 def main():
@@ -237,16 +341,22 @@ def main():
         p.add_argument('--prefix', required=True)
         p.add_argument('--version', required=True)
         p.add_argument('--out', type=Path, required=True)
+    p = command.add_parser('rename-published')
+    p.add_argument('--prefix', required=True)
+    p.add_argument('--version', required=True)
+    p.add_argument('--out', type=Path, required=True)
     p.add_argument('--repo', required=True)
-    p.add_argument('--commit', required=True)
+    p.add_argument('--commit', default='')
     p.add_argument('--verify-only', action='store_true')
     args = parser.parse_args()
     if args.command == 'plan':
         plan(args.branch, args.before, args.verify_only)
     elif args.command == 'build':
         build(args.prefix, args.version, args.out)
-    else:
+    elif args.command == 'finish':
         finish(args.prefix, args.version, args.out, args.repo, args.commit, args.verify_only)
+    else:
+        rename_published(args.prefix, args.version, args.out, args.repo, args.verify_only)
 
 
 if __name__ == '__main__':

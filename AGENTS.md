@@ -13,4 +13,7 @@
 
 # GitHub 发布
 
-- 两条分支分别提高版本号并推送后自动发布：C# 标题和标签 `CS_V1.2.3`，Python 为 `Py_V1.2.3`。每版必须有分析器 ZIP 和独立的 `SSHLogDownloader-win-x64.exe`，不提交二进制、不覆盖已发布版本。详见《维护分支.md》。
+- 两条分支分别提高版本号并推送后自动发布：C# 标题和标签 `CS_V1.2.3`，Python 为 `Py_V1.2.3`。
+- 分析器附件统一命名为 `IMTS_LogViewer_CS_V1.2.3.zip` / `IMTS_LogViewer_Py_V1.2.3.zip`；每版必须同时附独立的 `SSHLogDownloader-win-x64.exe`。
+- C# 版本的 Release 为 **Latest**，Python 版本始终非 Latest；规则对两条分支同时生效。
+- 不提交二进制、不覆盖已发布版本。详见《维护分支.md》。
