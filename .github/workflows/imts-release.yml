@@ -1,0 +1,83 @@
+name: IMTS Windows release
+
+on:
+  push:
+    branches: [codex/csharp-net8, codex/python]
+    paths:
+      - imts_csharp/Desktop/Desktop.csproj
+      - release_tools/build_windows.py
+      - .github/workflows/imts-release.yml
+      - .github/scripts/release_version.py
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHONUTF8: '1'
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/codex/csharp-net8' || github.ref == 'refs/heads/codex/python'
+    runs-on: ubuntu-24.04
+    outputs:
+      prefix: ${{ steps.plan.outputs.prefix }}
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test release rules
+        run: python3 -B -m unittest discover -s .github/scripts -v
+      - name: Check version change
+        id: plan
+        env:
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == 'workflow_dispatch' ]]; then
+            python3 -B .github/scripts/release_version.py plan --branch "$GITHUB_REF_NAME" --verify-only
+          else
+            python3 -B .github/scripts/release_version.py plan --branch "$GITHUB_REF_NAME" --before "$BEFORE"
+          fi
+
+  release:
+    needs: plan
+    if: needs.plan.outputs.tag != ''
+    runs-on: windows-2022
+    timeout-minutes: 30
+    concurrency:
+      group: imts-${{ github.event_name }}-${{ needs.plan.outputs.tag }}
+      cancel-in-progress: false
+    permissions:
+      contents: write
+    env:
+      EDITION: ${{ needs.plan.outputs.prefix }}
+      VERSION: ${{ needs.plan.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+          architecture: x64
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: needs.plan.outputs.prefix == 'CS'
+        with:
+          dotnet-version: '8.0.x'
+      - name: Build and check analyzer ZIP
+        shell: pwsh
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'imts-release'
+          python -B .github/scripts/release_version.py build --prefix $env:EDITION --version $env:VERSION --out $out
+      - name: Verify attachments and publish on version increase
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $out = Join-Path $env:RUNNER_TEMP 'imts-release'
+          $params = @('--prefix', $env:EDITION, '--version', $env:VERSION, '--out', $out, '--repo', $env:GITHUB_REPOSITORY, '--commit', $env:GITHUB_SHA)
+          if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { $params += '--verify-only' }
+          python -B .github/scripts/release_version.py finish @params
