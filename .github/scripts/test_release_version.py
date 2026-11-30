@@ -47,6 +47,13 @@ class ReleaseRules(unittest.TestCase):
             self.assertEqual(r.file_digest(out), digest)
             self.assertEqual(out.name, 'SSHLogDownloader-win-x64.exe')
 
+    def test_hosted_python_checks_run_packaging_without_desktop_geometry(self):
+        with patch.object(r, 'run') as command:
+            r.python_checks()
+        checks = {call.args[call.args.index('-p') + 1] for call in command.call_args_list}
+        self.assertEqual(checks, {'test_export.py', 'test_recorded_variables.py', 'test_timing_and_total.py',
+                                  'test_viewer.py', 'test_parity_release.py'})
+
     def test_published_release_never_overwritten(self):
         gh = Mock(return_value={'private': True})
         existing = {'tag_name': 'Py_V2.1.2', 'name': 'Py_V2.1.2', 'draft': False}

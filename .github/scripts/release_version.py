@@ -84,6 +84,13 @@ def analyzer_name(prefix, version):
     return f'IMTS-{prefix}-V{version}.zip'
 
 
+def python_checks():
+    # The hosted Windows desktop does not provide the layout used by local Tk GUI tests.
+    for pattern in ('test_export.py', 'test_recorded_variables.py', 'test_timing_and_total.py', 'test_viewer.py'):
+        run(sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'log_csv_tool/tests', '-p', pattern, '-q')
+    run(sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'release_tools/tests', '-p', 'test_parity_release.py', '-q')
+
+
 def build(prefix, version, out):
     name = analyzer_name(prefix, version)
     out.mkdir(parents=True, exist_ok=False)
@@ -102,7 +109,7 @@ def build(prefix, version, out):
                 raise ValueError(f'Incomplete C# package: missing {filename}')
         files = sorted(f for f in dest.rglob('*') if f.is_file())
     else:
-        run(sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'log_csv_tool/tests', '-q')
+        python_checks()
         run(sys.executable, '-B', 'release_tools/build_windows.py', '--version', version, '--out', str(stage))
         files = list((stage / f'V{version}').glob('*.exe'))
         if len(files) != 1:
