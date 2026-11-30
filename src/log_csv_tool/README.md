@@ -3,7 +3,7 @@
 ## Windows 使用
 
 1. 将 `decoder.py`、`export_logs.py`、`start_export.cmd` 放在一起。三者都在当前 `log_csv_tool` 目录。
-2. **双击 `start_export.cmd`**：读取上一级的 `log` 文件夹，结果写入上一级 `csv_exports/run_日期_时间_微秒`，窗口会显示具体路径。
+2. **双击 `start_export.cmd`**：不带参数时优先读取 `local_data/logs/Logs`，否则读取 `local_data/logs/logs_old`；结果写入当前目录的 `csv_exports/run_日期_时间_微秒`，窗口会显示具体路径。
 3. 可将别处的日志文件夹或一个 `rec_*.txt` / `log_*.txt` 拖到该启动器。目录仅读取直接下挂的匹配文件，不递归。
 
 需要 Python 3.10+。启动器优先使用本机 Codex 已配置的缓存 Python，找不到才尝试 `py` 或 `python`，不需要 pip 包。不连接 PLC，不改工程、不改原始日志。每次导出单独建目录；`--out` 必须给尚不存在的路径。请先将日志复制完整，再对静态副本导出；程序发现文件在扫描与读取之间发生变化会中止，不混用不同版本的内容。
@@ -11,10 +11,10 @@
 ### 命令行用法（从工程目录运行）
 
 ```powershell
-.\log_csv_tool\start_export.cmd .\log --out .\csv_exports\全部日志
-.\log_csv_tool\start_export.cmd .\log --mover 83 --out .\csv_exports\动子83
-.\log_csv_tool\start_export.cmd .\log --station 22 --start 2026-11-25T00:40:00 --end 2026-11-25T00:45:00 --out .\csv_exports\工位22
-.\log_csv_tool\start_export.cmd .\log\rec_12.txt --out .\csv_exports\rec12
+.\src\log_csv_tool\start_export.cmd .\local_data\logs\Logs --out .\local_data\csv_exports\全部日志
+.\src\log_csv_tool\start_export.cmd .\local_data\logs\Logs --mover 83 --out .\local_data\csv_exports\动子83
+.\src\log_csv_tool\start_export.cmd .\local_data\logs\Logs --station 22 --start 2026-11-25T00:40:00 --end 2026-11-25T00:45:00 --out .\local_data\csv_exports\工位22
+.\src\log_csv_tool\start_export.cmd .\local_data\logs\Logs\rec_12.txt --out .\local_data\csv_exports\rec12
 ```
 
 也可直接运行 `py -3 .\log_csv_tool\export_logs.py --help`。时间过滤按 PLC 本地时间整秒，包含 `--start`，不包含 `--end`。动子和工位过滤按两组线体的采样槽 ID；不代表搜索进出口 FB 中的动子或目标工位字段。多个筛选条件取交集。筛选只影响 `samples.csv`，索引显示全体输入段及各段实际导出行数。只选中零行不代表解码失败。

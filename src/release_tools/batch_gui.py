@@ -37,7 +37,7 @@ def main():
     app_dir = Path(os.environ.get('IMTS_RELEASE_DIR', Path.cwd()))
     icon = Path(__file__).resolve().with_name('1.ico')
     if not icon.is_file():
-        icon = Path(__file__).resolve().parents[1] / '1.ico'
+        icon = Path(__file__).resolve().parents[2] / 'src' / '1.ico'
     root = tk.Tk()
     root.title('IMTS_日志分析软件 V0.0.1 · 批量导出')
     if icon.is_file() and root.tk.call('tk', 'windowingsystem') == 'win32':

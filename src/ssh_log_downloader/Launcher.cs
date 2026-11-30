@@ -38,6 +38,10 @@ internal static class Launcher
                 CreateNoWindow = true
             };
             options.EnvironmentVariables["SINSEGYE_LOG_DOWNLOADER_EXE"] = executable;
+            var logs = Environment.GetEnvironmentVariable("SINSEGYE_LOG_DOWNLOADER_LOGS");
+            if (String.IsNullOrWhiteSpace(logs))
+                logs = Path.Combine(Path.GetDirectoryName(executable), "Logs");
+            options.EnvironmentVariables["SINSEGYE_LOG_DOWNLOADER_LOGS"] = logs;
             options.EnvironmentVariables.Remove("TCL_LIBRARY");
             options.EnvironmentVariables.Remove("TK_LIBRARY");
             using (var app = Process.Start(options))

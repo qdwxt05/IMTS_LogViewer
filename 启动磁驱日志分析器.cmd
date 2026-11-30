@@ -1,10 +1,10 @@
 @echo off
 setlocal EnableExtensions DisableDelayedExpansion
-set "SCRIPT=%~dp0log_csv_tool\viewer_app.py"
+set "SCRIPT=%~dp0src\log_csv_tool\viewer_app.py"
 set "BUNDLED=%USERPROFILE%\.cache\codex-runtimes\codex-primary-runtime\dependencies\python\python.exe"
 if not "%~1"=="" goto path_set
-if exist "%~dp0lognew0154\" set "INPUT=%~dp0lognew0154"
-if exist "%~dp0logs\lognew0154_jryr\" set "INPUT=%~dp0logs\lognew0154_jryr"
+if exist "%~dp0local_data\logs\lognew0154\" set "INPUT=%~dp0local_data\logs\lognew0154"
+if exist "%~dp0local_data\logs\lognew0154_jryr\" set "INPUT=%~dp0local_data\logs\lognew0154_jryr"
 goto discover
 :path_set
 set "INPUT=%~1"
@@ -32,8 +32,8 @@ goto result
 goto result
 :no_python
 chcp 65001 >nul
-echo 找不到带 Tkinter 的 Python 3.10 或更高版本。
-echo 请安装 Python，并在安装时勾选 Tcl/Tk。
+echo 找不到带 Tkinter �?Python 3.10 或更高版本�?
+echo 请安�?Python，并在安装时勾�?Tcl/Tk�?
 pause
 exit /b 2
 :result

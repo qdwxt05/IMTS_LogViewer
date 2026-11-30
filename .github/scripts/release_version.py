@@ -15,7 +15,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[2]
 BRANCHES = {
     'codex/csharp-net8': ('CS', 'imts_csharp/Desktop/Desktop.csproj'),
-    'codex/python': ('Py', 'release_tools/build_windows.py'),
+    'codex/python': ('Py', 'src/release_tools/build_windows.py'),
 }
 VERSION = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
 SHA = re.compile(r'[0-9a-f]{40}')
@@ -100,9 +100,12 @@ def latest_flag(prefix):
 
 def python_checks():
     # The hosted Windows desktop does not provide the layout used by local Tk GUI tests.
+    env = dict(os.environ, PYTHONPATH=os.pathsep.join(filter(None, ('src', os.environ.get('PYTHONPATH')))))
     for pattern in ('test_export.py', 'test_recorded_variables.py', 'test_timing_and_total.py', 'test_viewer.py'):
-        run(sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'log_csv_tool/tests', '-p', pattern, '-q')
-    run(sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'release_tools/tests', '-p', 'test_parity_release.py', '-q')
+        subprocess.run((sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'src/log_csv_tool/tests',
+                        '-p', pattern, '-q'), cwd=ROOT, check=True, env=env)
+    subprocess.run((sys.executable, '-B', '-m', 'unittest', 'discover', '-s', 'src/release_tools/tests',
+                    '-p', 'test_parity_release.py', '-q'), cwd=ROOT, check=True, env=env)
 
 
 def build(prefix, version, out):
@@ -124,7 +127,7 @@ def build(prefix, version, out):
         files = sorted(f for f in dest.rglob('*') if f.is_file())
     else:
         python_checks()
-        run(sys.executable, '-B', 'release_tools/build_windows.py', '--version', version, '--out', str(stage))
+        run(sys.executable, '-B', 'src/release_tools/build_windows.py', '--version', version, '--out', str(stage))
         files = list((stage / f'V{version}').glob('*.exe'))
         if len(files) != 1:
             raise ValueError('Expected exactly one Python analyzer EXE')

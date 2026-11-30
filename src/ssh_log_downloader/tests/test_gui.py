@@ -11,7 +11,7 @@ from datetime import datetime
 import paramiko
 from unittest.mock import patch
 
-from app import App, endpoint_config, human_bytes, program_root, remote_directory, reserve_download_directory
+from app import App, default_config, endpoint_config, human_bytes, program_root, remote_directory, reserve_download_directory
 from downloader import Config
 from test_sftp import Loopback, REMOTE
 
@@ -28,6 +28,13 @@ class GuiTests(unittest.TestCase):
             exe = Path(folder) / '工具.exe'
             with patch.dict(os.environ, {'SINSEGYE_LOG_DOWNLOADER_EXE': str(exe)}):
                 self.assertEqual(program_root(), exe.parent.resolve())
+
+    def test_repository_layout_defaults_logs_to_local_data(self):
+        with tempfile.TemporaryDirectory() as folder:
+            logs = Path(folder) / 'sample logs'
+            with patch.dict(os.environ, {'SINSEGYE_LOG_DOWNLOADER_LOGS': str(logs)}):
+                config = default_config()
+            self.assertEqual(config.local_root, logs)
 
     def test_speed_units(self):
         self.assertEqual(human_bytes(0), '0 B')

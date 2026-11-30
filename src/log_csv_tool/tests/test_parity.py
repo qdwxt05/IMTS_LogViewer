@@ -88,6 +88,11 @@ class ParityModelTests(unittest.TestCase):
 
 
 class ParityInterfaceTests(unittest.TestCase):
+    def test_repository_launch_uses_reorganized_source_and_asset_paths(self):
+        self.assertEqual(app.ROOT, Path(__file__).resolve().parents[3])
+        self.assertEqual(app.ASSETS, app.ROOT / 'src')
+        self.assertTrue((app.ASSETS / '1.ico').is_file())
+
     def test_inspection_keeps_hidden_ruler_value_and_manual_view(self):
         with tempfile.TemporaryDirectory() as tmp:
             write_fixture(Path(tmp))

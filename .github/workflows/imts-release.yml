@@ -5,7 +5,7 @@ on:
     branches: [codex/csharp-net8, codex/python]
     paths:
       - imts_csharp/Desktop/Desktop.csproj
-      - release_tools/build_windows.py
+      - src/release_tools/build_windows.py
       - .github/workflows/imts-release.yml
       - .github/scripts/release_version.py
   workflow_dispatch:

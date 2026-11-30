@@ -77,7 +77,7 @@ class InterfaceTests(unittest.TestCase):
         self.assertEqual(root.title(), 'IMTS_日志分析软件')
         self.assertEqual(root.pack_slaves()[0], ui.folder_btn.master)
         if root.tk.call('tk', 'windowingsystem') == 'win32':
-            set_icon.assert_called_once_with(str(app.ROOT / '1.ico'))
+            set_icon.assert_called_once_with(str(app.ASSETS / '1.ico'))
 
     def test_two_banks_can_independently_draw_and_hide_pdo_29(self):
         try:

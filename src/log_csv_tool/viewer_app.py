@@ -28,7 +28,8 @@ else:
     from viewer_panels import PanelEditor
     from viewer_inspection import Inspection
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parents[2]
+ASSETS = ROOT / 'src'
 SLOT_IDS = tuple(f'线体 {bank} · 槽 {slot}' for bank in (1, 2) for slot in range(8))
 OBJECT_IDS = {'动子': (range(129), 83), '工位': (range(64), 2),
               '入口': (range(10), 0), '出口': (range(10), 1),
@@ -119,7 +120,7 @@ class Analyzer:
         self.sash_positions = [None, None]
         self.pending_sashes = set()
         root.title('IMTS_日志分析软件')
-        icon = ROOT / '1.ico'
+        icon = ASSETS / '1.ico'
         if root.tk.call('tk', 'windowingsystem') == 'win32' and icon.is_file():
             root.iconbitmap(str(icon))
         width = min(1320, max(800, root.winfo_screenwidth() - 45))

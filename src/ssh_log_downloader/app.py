@@ -36,8 +36,9 @@ def program_root():
 
 def default_config():
     appdata = Path(os.environ.get('LOCALAPPDATA', Path.home() / 'AppData' / 'Local'))
+    local_root = Path(os.environ.get('SINSEGYE_LOG_DOWNLOADER_LOGS') or program_root() / 'Logs')
     return Config('192.168.250.150', 2224, 'sinsegye', '/opt/SinsegyeRTE/PlcLogic/Log/',
-                  program_root() / 'Logs',
+                  local_root,
                   appdata / 'SinsegyeLogDownloader' / '192.168.250.150_2224.fingerprint')
 
 

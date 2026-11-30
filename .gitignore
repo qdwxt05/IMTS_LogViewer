@@ -1,4 +1,5 @@
-# Local sample data and packaged releases
+# Local sample data, settings and packaged releases
+/local_data/
 /[Ll]ogs/
 /[Ll]ogs_old/
 /发布/
@@ -12,6 +13,7 @@ __pycache__/
 .vs/
 *.exe
 *.lnk
+/pip-*/
 
 # Local display settings and diagnostics
 /IMTS_*.json

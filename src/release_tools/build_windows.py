@@ -11,7 +11,8 @@ import tempfile
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
+SOURCE = ROOT / 'src'
 TOOLS = Path(__file__).resolve().parent
 PRODUCT = 'IMTS_日志分析软件'
 CURRENT = '2.1.2'
@@ -37,7 +38,7 @@ def stage_source(folder: Path, version: str) -> Path:
         names += ('viewer_inspection.py', 'viewer_windows.py')
     if version == CURRENT:
         for name in names:
-            shutil.copyfile(ROOT / 'log_csv_tool' / name, package / name)
+            shutil.copyfile(SOURCE / 'log_csv_tool' / name, package / name)
     else:
         with ZipFile(TOOLS / 'historical_sources.zip') as archive:
             for name in names:
@@ -83,7 +84,7 @@ root = Path(__file__).resolve().parent
 sys.path.insert(0, str(root))
 runpy.run_path(str(root / 'imts_entry.py'), run_name='__main__')
 ''', encoding='utf-8')
-    shutil.copyfile(ROOT / '1.ico', folder / '1.ico')
+    shutil.copyfile(SOURCE / '1.ico', folder / '1.ico')
     return entry
 
 
@@ -151,7 +152,8 @@ def build(version: str, scratch: Path, csc: Path, runtime: Path) -> Path:
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--version', action='append', choices=VERSIONS, help='repeat to select versions (default: build all)')
-    p.add_argument('--out', type=Path, default=ROOT / '发布' / 'Python', help='destination directory; version folders must not exist')
+    p.add_argument('--out', type=Path, default=ROOT / 'local_data' / 'releases' / '发布' / 'Python',
+                   help='destination directory; version folders must not exist')
     p.add_argument('--csc', type=Path, default=Path(os.environ.get('WINDIR', 'C:/Windows')) /
                    'Microsoft.NET/Framework64/v4.0.30319/csc.exe')
     args = p.parse_args(argv)
