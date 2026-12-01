@@ -9,6 +9,7 @@
 3. 「趋势与快照」是手动分图：先选目标图。双击变量添加单条，或 Ctrl / Shift 多选后点「添加所选」。「添加筛选结果」包括滚动区域外的匹配项；「添加整类」忽略搜索，选「全部分类」时不可用。同图不重复添加。
    - 两页均显示原始变量名。固定槽用完整字段标识，如 `line0_pdo00`；按 ID 跟踪的动子／工位使用原始成员名，如 `nCuPos`，由分组或 `[ID 3]` 区分。
 4. 在「已添加变量」里，复选框控制绘制，点击变量名称才是选中。多选后可点击「删除所选」或按 Delete。未勾选的行仍显示标尺值。分图一级取消会取消全部子项，但不移除变量；从半选点击一级会全选。
+   - 拖动变量名可同图排序或跨图移动；粗线指示插入位置。放到空图或折叠图会追加，同图不重复。拖动分图标题时临时折叠所有分图，放下或按 Esc 后恢复；新顺序自动保存。
 5. 滚轮以鼠标所在时间为中心缩放；拖普通图面平移；拖标尺线定位。图内左右键移动一采样。无采样或变量不可用时显示 `—`。标尺时间、文件、物理行和 nSeq 在图上方。
    - 日期和时间分开选：日历选日期，时钟弹出时、分、秒三列，也可输入 `HH:mm:ss`。选完日期、确认滚轮时间或输入完整时间后立即生效，范围包含结束秒。开始晚于结束时，结束自动设为开始后 1 分钟（跨天时也更新日期）。缩放和平移自动刷新起止值。快照和周期未知时使用 PLC 原始秒时间定位，不改变图轴单位。
 6. 「变量目录」可收起，为已添加变量和标尺值腾空间；展开恢复原高度和筛选。展开时可拖动分隔条，两列表独立滚动。信号跳变用「移到右侧／移到下侧」切换停靠，图表上方可「收起跳变／展开跳变」。收起时让出图表空间，展开后保留停靠位置、尺寸和结果；双击跳变可定位。查找跳变仅扫描图窗内已显示的非 PDO 信号，PDO 曲线、标尺和导出不受影响。分图支持改名、改色、删除、拖动排序。图面滚轮仍用于缩放；按住 Shift 滚轮或拖动右侧滚动条查看其它分图。
@@ -38,6 +39,7 @@ $sample = (Get-ChildItem .\Logs -Directory | Select-Object -First 1).FullName
 dotnet run -c Release --project imts_csharp/DesktopChecks -- $sample
 dotnet run -c Release --project imts_csharp/Checks -- --time-range
 dotnet run -c Release --project imts_csharp/Checks -- --raw-names
+dotnet run -c Release --project imts_csharp/Checks -- --dual-rulers
 dotnet run -c Release --project imts_csharp/DesktopChecks -- --instant-range
 dotnet build -c Release imts_csharp/Checks
 python -B imts_csharp/Checks/compare_total.py (Get-Command dotnet).Source (Resolve-Path imts_csharp/Checks/bin/Release/net8.0/Checks.dll).Path
@@ -47,4 +49,9 @@ dotnet publish imts_csharp/Desktop/Desktop.csproj -c Release -r win-x64 --self-c
 Copy-Item imts_csharp/Desktop/Start-Safe.cmd, imts_csharp/Desktop/IMTS_HostDiag.cmd -Destination imts_csharp/artifacts/win-x64-full
 ```
 
-发布新版本前，先在 `更新日志.md` 顶部追加该版本记录。`dotnet publish` 会自动把这份累计日志放进发布目录。压缩整个发布目录，ZIP 内顶层文件夹与 ZIP 文件名（去掉 `.zip`）一致，例如 `IMTS-CS-V1.0.8`。发包前检查 `更新日志.md` 与 `IMTS.LogWorkbench.exe` 在同一层。
+本机发布前在 `更新日志.md` 顶部追加版本记录。运行 `tools/Publish-CSharpLocal.ps1` 同时生成两个产物：
+
+- `local_data/releases/CSharp/Vx.y.z/`：直接运行其中的 `IMTS.LogWorkbench.exe`，不需要另装 .NET。
+- `local_data/releases/CSharp/release/IMTS_LogViewer_CS_Vx.y.z.zip`：ZIP 顶层与包名一致。
+
+脚本不覆盖历史版本。发布后运行检查并更新 `local_data/releases/` 下的本机发布索引。

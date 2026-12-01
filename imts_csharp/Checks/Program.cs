@@ -2,6 +2,37 @@ using Imts;
 
 static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
 if (args.Length == 0) throw new ArgumentException("Supply comparison rows as a TSV file.");
+if(args[0]=="--dual-rulers"){
+    var dual=new TrendWindow(0,100,0,dualRulers:true);
+    Check(dual.DualRulers&&dual.ActiveRuler==1&&dual.Cursor==0&&dual.PassiveCursor==100,"distinct ruler defaults");
+    dual.Move(15); dual.SelectRuler(2);
+    Check(dual.Cursor==100&&dual.PassiveCursor==15,"selection does not reposition rulers");
+    dual.Scroll(82); dual.Set(30,20); dual.Zoom(.5,.5);
+    Check(dual.Cursor==82&&dual.PassiveCursor==15,"scroll only moves active; pan and zoom preserve both positions");
+    dual.Scroll(90);
+    Check(dual.Hi==90&&dual.Cursor==90&&dual.PassiveCursor==15,"offscreen active ruler can scroll into view");
+    dual.SelectRuler(1); dual.Scroll(-10);
+    Check(dual.Cursor==0&&dual.PassiveCursor==90,"active ruler is limited by the data range");
+    var single=new TrendWindow(0,100,5);single.Set(20,30);
+    Check(!single.DualRulers&&single.Cursor==20,"inspection single ruler still follows viewport bounds");
+    Console.WriteLine("Dual ruler checks passed.");return;
+}
+if(args[0]=="--monitor-drag"){
+    var sourcePanel=new MonitorPanel("A");var targetPanel=new MonitorPanel("B");
+    foreach(var n in new[]{"line0_pdo00","line0_pdo01","line0_pdo02"})sourcePanel.Add(SignalDirectory.Resolve(n)!);
+    targetPanel.Add(sourcePanel.Items[0].Signal);
+    var x=sourcePanel.Items[0];var y=sourcePanel.Items[1];var z=sourcePanel.Items[2];
+    y.SetColor("#123456");y.Shown=false;
+    Check(!sourcePanel.MoveItemTo(x,targetPanel,0)&&sourcePanel.Items[0]==x&&targetPanel.Items.Count==1,"duplicate drop is rejected");
+    Check(sourcePanel.MoveItemTo(x,sourcePanel,3)&&sourcePanel.Items.SequenceEqual(new[]{y,z,x}),"same group moves forward by boundary");
+    Check(sourcePanel.MoveItemTo(x,sourcePanel,0)&&sourcePanel.Items.SequenceEqual(new[]{x,y,z}),"same group moves backward by boundary");
+    Check(!sourcePanel.MoveItemTo(x,sourcePanel,1)&&!sourcePanel.MoveItemTo(x,targetPanel,-1),"adjacent no-op and invalid boundary");
+    Check(sourcePanel.MoveItemTo(y,targetPanel,0)&&targetPanel.Items[0]==y&&sourcePanel.Items.SequenceEqual(new[]{x,z})&&y.CustomColor=="#123456"&&!y.Shown,"cross group retains exact item and state");
+    int old=0,newOwner=0;sourcePanel.PropertyChanged+=(_,_)=>old++;targetPanel.PropertyChanged+=(_,_)=>newOwner++;y.Shown=true;
+    Check(old==0&&newOwner==1,"moved checkbox notifies only its new owner");
+    var empty=new MonitorPanel("Empty");Check(targetPanel.MoveItemTo(y,empty,0)&&empty.Items[0]==y,"empty group accepts its first item");
+    Console.WriteLine("PASS: drag boundaries, duplicate protection, empty group, item state and event ownership");return;
+}
 if(args[0]=="--raw-names"){
     Check(Layout.Fields.All(f=>SignalDirectory.Raw(f).DisplayName==f.Name),"all raw fields keep their complete original identifier");
     var mover=SignalDirectory.Resolve("mover/3/nCuPos")!;

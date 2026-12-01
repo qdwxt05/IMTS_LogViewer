@@ -11,6 +11,12 @@
 - 仅提交源码、测试和相关文档。现场采样、配置、诊断日志、编译产物与发布包留在本机。
 - 切换和发布入口见《维护分支.md》。
 
+# 本机发布
+
+- 发布根目录为 `local_data/releases/`，直接分 `CSharp/`、`Python/`，不建 `发布/` 中间层。该目录不进入 Git。
+- 每次本机 C# 发版同时交付 `local_data/releases/CSharp/release/IMTS_LogViewer_CS_Vx.y.z.zip` 和 `local_data/releases/CSharp/Vx.y.z/`，后者必须含可直接执行的 `IMTS.LogWorkbench.exe`、运行时和所有依赖，不能只放 EXE。
+- 优先运行 `tools/Publish-CSharpLocal.ps1`；不覆盖已有版本。Python 本机版本目录和 ZIP 分别放在 `local_data/releases/Python/Vx.y.z/`、`local_data/releases/Python/release/`。
+
 # GitHub 发布
 
 - 两条分支分别提高版本号并推送后自动发布：C# 标题和标签 `CS_V1.2.3`，Python 为 `Py_V1.2.3`。

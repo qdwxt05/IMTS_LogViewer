@@ -1,6 +1,7 @@
 <Window x:Class="Imts.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Imts.Desktop"
  Title="IMTS 日志分析 · 趋势工作台" Icon="1.ico" Width="1340" Height="860" MinWidth="980" MinHeight="660" WindowStartupLocation="CenterScreen" Background="#F2F6F8" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13" AllowDrop="True" Drop="DropLog">
  <Window.Resources>
+  <GridLength x:Key="MonitorRulerWidth">84</GridLength>
   <ControlTemplate x:Key="MonitorMemberTemplate" TargetType="ListBox"><ItemsPresenter/></ControlTemplate>
   <Style x:Key="PageTab" TargetType="RadioButton">
    <Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="{StaticResource Ink}"/>
@@ -57,10 +58,25 @@
      <GridSplitter x:Name="DirectorySplitter" Grid.Row="2" Height="7" HorizontalAlignment="Stretch" VerticalAlignment="Center" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Background="#D5E4E9" ToolTip="拖动调整两个变量列表高度"/>
      <DockPanel Grid.Row="3">
       <StackPanel DockPanel.Dock="Top">
-       <DockPanel><Button DockPanel.Dock="Right" Content="新建图" Click="NewPanel"/><TextBlock Text="已添加变量 / 标尺值" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="15"/></DockPanel>
+       <DockPanel><Button DockPanel.Dock="Right" Content="新建图" Click="NewPanel"/><TextBlock Text="已添加变量" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="15"/></DockPanel>
        <WrapPanel Margin="0,2,0,2"><Button Content="删除所选" Click="DeleteSelected"/><Button Content="分图编辑 ▾" Click="OpenPanelMenu"/></WrapPanel>
+       <Grid Background="#EAF2F5" Margin="0,0,0,2">
+        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="{StaticResource MonitorRulerWidth}"/><ColumnDefinition Width="{StaticResource MonitorRulerWidth}"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+        <TextBlock Text="变量" Margin="4,3" VerticalAlignment="Center" FontWeight="SemiBold"/>
+        <RadioButton x:Name="Ruler1Selector" Grid.Column="1" GroupName="TrendRuler" Content="标尺1" HorizontalAlignment="Center" VerticalAlignment="Center" IsChecked="True" Checked="SelectTrendRuler" Click="FocusTrendPlot" ToolTip="选中后用鼠标、左右键或跳变记录移动标尺1"/>
+        <RadioButton x:Name="Ruler2Selector" Grid.Column="2" GroupName="TrendRuler" Content="标尺2" HorizontalAlignment="Center" VerticalAlignment="Center" Checked="SelectTrendRuler" Click="FocusTrendPlot" ToolTip="选中后用鼠标、左右键或跳变记录移动标尺2"/>
+        <Border Grid.Column="3" Width="{x:Static SystemParameters.VerticalScrollBarWidth}"/>
+       </Grid>
       </StackPanel>
-      <ScrollViewer x:Name="MonitorScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" PreviewKeyDown="MonitorKey"><StackPanel x:Name="MonitorList"/></ScrollViewer>
+      <Grid ClipToBounds="True">
+       <ScrollViewer x:Name="MonitorScroll" AllowDrop="True" Background="Transparent" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled" PreviewKeyDown="MonitorKey"
+                     PreviewDragOver="MonitorDragOver" PreviewDrop="MonitorDrop" DragLeave="MonitorDragLeave">
+        <StackPanel x:Name="MonitorList" Background="Transparent"/>
+       </ScrollViewer>
+       <Canvas IsHitTestVisible="False" ClipToBounds="True">
+        <Border x:Name="MonitorInsertionLine" Height="4" Background="#00796B" CornerRadius="2" Visibility="Collapsed"/>
+       </Canvas>
+      </Grid>
      </DockPanel>
     </Grid>
    </Border>
@@ -82,9 +98,16 @@
      <Border x:Name="EventsPane" Grid.Row="2" SizeChanged="EventPaneResized" Background="White" CornerRadius="8" BorderThickness="1" BorderBrush="{StaticResource Border}" Padding="6">
       <DockPanel>
        <WrapPanel DockPanel.Dock="Top"><TextBlock Text="信号跳变" FontWeight="SemiBold" VerticalAlignment="Center" Margin="0,0,4,0"/><Button x:Name="EventDockButton" Content="移到右侧" Click="ToggleEventDock"/><Button Content="查找跳变" ToolTip="查找图窗内已显示的非 PDO 信号" Click="FindEvents"/></WrapPanel>
-       <ListView x:Name="EventList" MouseDoubleClick="JumpEvent" BorderThickness="0"><ListView.View><GridView><GridViewColumn x:Name="EventTimeColumn" Header="时间" Width="110" DisplayMemberBinding="{Binding Time}"/>
-        <GridViewColumn x:Name="EventNameColumn" Header="变量" Width="220"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn>
-        <GridViewColumn x:Name="EventValueColumn" Header="变化" Width="190"><GridViewColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Value}" ToolTip="{Binding Value}" TextWrapping="Wrap"/></DataTemplate></GridViewColumn.CellTemplate></GridViewColumn></GridView></ListView.View></ListView>
+       <DataGrid x:Name="EventList" MouseDoubleClick="JumpEvent" BorderThickness="0" AutoGenerateColumns="False"
+                 IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False"
+                 CanUserSortColumns="False" CanUserResizeRows="False" SelectionMode="Single" HeadersVisibility="Column"
+                 GridLinesVisibility="None" Background="White">
+        <DataGrid.Columns>
+         <DataGridTextColumn x:Name="EventTimeColumn" Header="时间" Width="110" Binding="{Binding Time}"/>
+         <DataGridTemplateColumn x:Name="EventNameColumn" Header="变量" Width="220"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+         <DataGridTemplateColumn x:Name="EventValueColumn" Header="变化" Width="190"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Value}" ToolTip="{Binding Value}" TextWrapping="Wrap"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+        </DataGrid.Columns>
+       </DataGrid>
       </DockPanel>
      </Border>
     </Grid>

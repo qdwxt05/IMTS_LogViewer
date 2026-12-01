@@ -7,6 +7,8 @@ namespace Imts.Desktop;
 public sealed class TrendPlot:FrameworkElement {
     static readonly Brush Text=Brush("#18323D"), Muted=Brush("#536D78"), Teal=Brush("#087972"), Grid=Brush("#E2EAEE");
     static readonly Pen GridPen=Pen(Grid,1), RulerPen=Pen(Teal,1);
+    static readonly Pen PassiveRulerPen=DashedRulerPen();
+    static Pen DashedRulerPen(){var p=new Pen(Teal,1){DashStyle=DashStyles.Dash};p.Freeze();return p;}
     static readonly Brush[] colors=new[]{"#0565be","#b54708","#008267","#9b30ae","#c32a49","#007a94","#69550e","#4149c1","#ac376a","#186639","#263752","#917114","#5c2380","#426b00","#ad472d","#22547b","#a5264f","#657c20","#00786c","#5a5caa","#7c4623","#207891","#5d3850","#87369a","#604c21","#355f47","#484ba2","#795672","#b03819","#305565"}.Select(Brush).ToArray();
     static readonly Pen[] pens=colors.Select(c=>Pen(c,1.45)).ToArray();
     static readonly Typeface Face=new("Segoe UI"), Mono=new("Consolas");
@@ -45,14 +47,14 @@ public sealed class TrendPlot:FrameworkElement {
     protected override void OnRender(DrawingContext dc) {
         base.OnRender(dc);dc.DrawRectangle(Brushes.Transparent,null,new Rect(RenderSize));
         if(view is null||window is null||ActualHeight<100)return;
-        if(panels.Length==0){double x=Pixel(window.Cursor);dc.DrawLine(RulerPen,new(x,25),new(x,ActualHeight-28));PaintText(dc,"▼",x-6,6,Teal);PaintText(dc,view.Time(window.Cursor),Math.Clamp(x-37,0,Math.Max(0,ActualWidth-80)),ActualHeight-21,Muted,11,true);return;}
+        if(panels.Length==0){DrawRulers(dc,view,window);return;}
         var key=(window.Lo,window.Hi,RenderSize);
         if(waveforms is null||waveformKey!=key){
             var drawing=new DrawingGroup();using(var target=drawing.Open())DrawWaveforms(target,view,window);
             drawing.Freeze();waveformKey=key;waveforms=drawing;
         }
         dc.DrawDrawing(waveforms);
-        DrawRuler(dc,view,window);
+        DrawRulers(dc,view,window);
     }
     void DrawWaveforms(DrawingContext dc,DataView view,TrendWindow window){
         var slice=view.Blocks.Select(b=>(Block:b,Slice:view.Slice(b,window.Lo,window.Hi))).Where(x=>x.Slice.First<=x.Slice.Last).ToArray();
@@ -110,17 +112,33 @@ public sealed class TrendPlot:FrameworkElement {
             dc.Pop();
         }
     }
-    void DrawRuler(DrawingContext dc,DataView data,TrendWindow window){
-        double x=Pixel(window.Cursor);var hit=data.Find(window.Cursor);
+    void DrawRulers(DrawingContext dc,DataView data,TrendWindow window){
+        if(window.DualRulers&&window.PassiveCursor!=window.Cursor)Draw(window.PassiveCursor,3-window.ActiveRuler,false);
+        Draw(window.Cursor,window.DualRulers?window.ActiveRuler:0,true);
+        void Draw(double position,int number,bool active){
+            if(!window.Contains(position))return;
+            var pen=active?RulerPen:PassiveRulerPen;
+            if(panels.Length>0)DrawRuler(dc,data,position,pen,active,number);
+            else{
+                double x=Pixel(position);
+                dc.DrawLine(pen,new(x,25),new(x,ActualHeight-28));
+                PaintText(dc,"▼",x-6,6,Teal);
+                if(number!=0)PaintText(dc,number.ToString(CultureInfo.InvariantCulture),x+7,6,Teal,10);
+                if(active)PaintText(dc,data.Time(position),Math.Clamp(x-37,0,Math.Max(0,ActualWidth-80)),ActualHeight-21,Muted,11,true);
+            }
+        }
+    }
+    void DrawRuler(DrawingContext dc,DataView data,double position,Pen pen,bool active,int number){
+        double x=Pixel(position);var hit=active?data.Find(position):null;
         for(int j=0;j<scales.Length;j++){
             var (top,bottom,low,high)=scales[j];if(bottom<=top)continue;
             dc.PushClip(new RectangleGeometry(new Rect(Left,top,SpanPixels,bottom-top)));
-            dc.DrawLine(RulerPen,new(x,top),new(x,bottom));
+            dc.DrawLine(pen,new(x,top),new(x,bottom));
             if(hit is not null)foreach(var item in panels[j].Items){
                 double v=hit.Value(item.Signal);if(double.IsFinite(v))dc.DrawEllipse(Brushes.White,InkPen(item),new(x,bottom-(v-low)/(high-low)*(bottom-top)),3,3);
             }
             dc.Pop();
-            if(j==0){var triangle=new StreamGeometry();using(var ctx=triangle.Open()){ctx.BeginFigure(new(x-6,top-8),true,true);ctx.LineTo(new(x+6,top-8),true,false);ctx.LineTo(new(x,top),true,false);}triangle.Freeze();dc.DrawGeometry(Teal,null,triangle);}
+            if(j==0){var triangle=new StreamGeometry();using(var ctx=triangle.Open()){ctx.BeginFigure(new(x-6,top-8),true,true);ctx.LineTo(new(x+6,top-8),true,false);ctx.LineTo(new(x,top),true,false);}triangle.Freeze();dc.DrawGeometry(Teal,null,triangle);if(number!=0)PaintText(dc,number.ToString(CultureInfo.InvariantCulture),x+7,top-13,Teal,10);}
         }
     }
     static (double Min,double Max) Extrema(DataBlock block,string key,int first,int last) {
@@ -132,7 +150,7 @@ public sealed class TrendPlot:FrameworkElement {
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e){
         if(window is null)return;Focus();var p=e.GetPosition(this);
         if(PanelMoved is not null&&panels.Length>0&&p.X<Left&& p.Y-PanelAt(p.Y)*((ActualHeight-24)/panels.Length)<25){panelDrag=(panels[PanelAt(p.Y)].Panel,p);CaptureMouse();dragScrolling.Start();Cursor=Cursors.SizeNS;e.Handled=true;return;}
-        bool marker=p.Y<=28||Math.Abs(p.X-Pixel(window.Cursor))<=12;
+        bool marker=p.Y<=28||(window.Contains(window.Cursor)&&Math.Abs(p.X-Pixel(window.Cursor))<=12);
         drag=(p.X,window.Lo,window.Span,marker,false);CaptureMouse();Cursor=marker?Cursors.SizeWE:Cursors.ScrollAll;
         if(marker){window.Move(At(p.X));Refresh();}e.Handled=true;
     }

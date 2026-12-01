@@ -61,9 +61,88 @@ static class Smoke {
             end.Text="00:01:20";
             input.Text="00:01:30";
             Check(viewport.Lo==6000&&viewport.Hi==data.Hi&&end.Text=="00:02:30","one-minute correction is retained even past the last sample");
+            var dual=new TrendWindow(data.Lo,data.Hi,data.Lo,dualRulers:true);
+            var plot=new TrendPlot();plot.Set(data,dual,[]);
+            plot.Measure(new(600,180));plot.Arrange(new(0,0,600,180));
+            var draws=typeof(TrendPlot).GetMethod("DrawRulers",BindingFlags.Instance|BindingFlags.NonPublic)!;
+            (double X,bool Dashed)[] RulerLines(){
+                var drawing=new DrawingGroup();
+                using(var dc=drawing.Open())draws.Invoke(plot,[dc,data,dual]);
+                return drawing.Children.OfType<GeometryDrawing>().Where(d=>d.Geometry is LineGeometry&&d.Pen is not null)
+                    .Select(d=>(((LineGeometry)d.Geometry).StartPoint.X,d.Pen!.DashStyle.Dashes.Count>0)).ToArray();
+            }
+            var lines=RulerLines();
+            Check(lines.Length==2&&lines[0].Dashed&&!lines[1].Dashed&&lines[0].X>lines[1].X,"passive is dashed and active is solid");
+            dual.SelectRuler(2);
+            var switched=RulerLines();
+            Check(switched.Length==2&&switched[0]==(lines[1].X,true)&&switched[1]==(lines[0].X,false),"selection switches line styles without moving either ruler");
+            using(var keySource=new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("IMTS ruler checks"){WindowStyle=0})){
+                var keys=new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,keySource,0,System.Windows.Input.Key.Left){RoutedEvent=System.Windows.Input.Keyboard.KeyDownEvent};
+                plot.RaiseEvent(keys);
+                Check(keys.Handled&&dual.Cursor==data.Hi-1&&dual.PassiveCursor==data.Lo,"left key moves selected ruler only");
+            }
+            dual.Set(data.Hi-300,300);
+            var visible=RulerLines();
+            Check(visible.Length==1&&!visible[0].Dashed&&dual.PassiveCursor==data.Lo,"offscreen passive ruler is not drawn and keeps its position");
+            Console.WriteLine("PASS: solid/dashed switch, selected-only keyboard motion, and offscreen marker visibility");
             Console.WriteLine("PASS: immediate date, typed time, wheel confirmation, midnight correction, invalid input and viewport sync");
             return 0;
         } finally {folder.Delete(true);}
+    }
+    static int MonitorDragCheck(){
+        var w=new MainWindow(null);
+        try {
+            var flags=BindingFlags.Instance|BindingFlags.NonPublic;
+            var type=typeof(MainWindow);
+            object Invoke(string name,params object?[] args)=>type.GetMethod(name,flags)!.Invoke(w,args)!;
+            T Field<T>(string name)=>(T)type.GetField(name,flags)!.GetValue(w)!;
+            var panels=Field<ObservableCollection<MonitorPanel>>("panels");
+            var first=panels[0];var second=panels[1];
+            var third=new MonitorPanel("Empty");panels.Add(third);
+            foreach(var p in panels)foreach(var item in p.Items.ToArray())p.Remove(item);
+            foreach(var key in new[]{"line0_pdo00","line0_pdo01","line0_pdo02"})first.Add(SignalDirectory.Resolve(key)!);
+            second.Add(SignalDirectory.Resolve("line0_pdo00")!);
+            second.Add(SignalDirectory.Resolve("line3_pdo00")!);
+            Field<Dictionary<MonitorPanel,bool>>("expanded")[second]=false;
+            Invoke("RebuildMonitor");w.Show();w.UpdateLayout();
+            var scroll=(ScrollViewer)w.FindName("MonitorScroll");
+            var stack=(StackPanel)w.FindName("MonitorList");
+            var bar=(Border)w.FindName("MonitorInsertionLine");
+            var firstItem=first.Items[0];var moved=first.Items[1];moved.SetColor("#123456");moved.Shown=false;
+            object Drag(MonitorPanel p,MonitorItem? item)=>Activator.CreateInstance(type.GetNestedType("MonitorDrag",BindingFlags.NonPublic)!,p,item)!;
+            Point Position(FrameworkElement element,double y)=>element.TranslatePoint(new Point(18,y),scroll);
+            Expander Header(int index)=>(Expander)stack.Children[index];
+            var duplicate=Invoke("FindMonitorDrop",Drag(first,firstItem),Position(Header(1),8));
+            Check(duplicate is null,"duplicate destination does not get an insertion line");
+            var list=Field<Dictionary<MonitorPanel,ListBox>>("memberLists")[first];
+            var row=(ListBoxItem)list.Items[2];var drag=Drag(first,moved);
+            var site=Invoke("FindMonitorDrop",drag,Position(row,row.ActualHeight*.8));
+            Invoke("ShowMonitorInsertion",site);
+            Check(bar.Visibility==Visibility.Visible&&bar.Height==4&&Canvas.GetLeft(bar)>8,"thick, indented variable insertion marker");
+            Check((bool)Invoke("ApplyMonitorDrop",drag,site)&&first.Items[2]==moved,"row lower half inserts after target");
+            w.UpdateLayout();
+            site=Invoke("FindMonitorDrop",drag,Position(Header(1),8));
+            Check((bool)Invoke("ApplyMonitorDrop",drag,site)&&second.Items.Last()==moved&&!moved.Shown&&moved.CustomColor=="#123456","collapsed destination appends with state intact");
+            w.UpdateLayout();
+            var transfer=Drag(second,moved);
+            site=Invoke("FindMonitorDrop",transfer,Position(Header(2),8));
+            Check((bool)Invoke("ApplyMonitorDrop",transfer,site)&&third.Items.Single()==moved,"empty destination accepts drop");
+            var snapshot=Invoke("SetMonitorGroupsCollapsed");
+            Check(stack.Children.OfType<Expander>().All(p=>!p.IsExpanded),"dragging a group temporarily collapses all groups");
+            var groupDrag=Drag(first,null);
+            site=Invoke("FindMonitorDrop",groupDrag,Position(Header(2),Header(2).ActualHeight*.8));
+            Invoke("ShowMonitorInsertion",site);
+            Check(bar.Visibility==Visibility.Visible&&Canvas.GetLeft(bar)==4,"group insertion line spans the list");
+            Invoke("ShowMonitorInsertion",new object?[]{null});
+            Invoke("RestoreMonitorGroups",snapshot);
+            Check(Header(0).IsExpanded&&!Header(1).IsExpanded&&Header(2).IsExpanded&&bar.Visibility==Visibility.Collapsed,"cancel/end restores expansion and clears the marker");
+            Check((bool)Invoke("ApplyMonitorDrop",groupDrag,site)&&panels.Last()==first&&Header(2).IsExpanded&&!Header(0).IsExpanded,"group boundary moves panel with its expansion state");
+            var saved=System.Text.Json.JsonSerializer.SerializeToElement(Invoke("CaptureConfiguration")).GetProperty("Panels");
+            var channel=saved[1].GetProperty("Channels")[0];
+            Check(saved[2].GetProperty("Name").GetString()==first.Name&&!saved[0].GetProperty("Expanded").GetBoolean()&&
+                channel.GetProperty("Key").GetString()==moved.Signal.Key&&channel.GetProperty("Color").GetString()=="#123456"&&!channel.GetProperty("Shown").GetBoolean(),"saved configuration captures new ownership, order and original state");
+            Console.WriteLine("PASS: WPF monitor row and group drop targets, insertion markers, state and expansion restoration");return 0;
+        } finally {w.Close();}
     }
     static void Check(bool condition,string item){if(!condition)throw new InvalidOperationException(item);}
     [STAThread] public static int Main(string[] args){
@@ -71,7 +150,18 @@ static class Smoke {
         var app=new App();app.InitializeComponent();app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
         if(args[0]=="--perf"){try{return Perf(args[1]);}finally{app.Shutdown();}}
         if(args[0]=="--instant-range"){try{return InstantRange();}finally{app.Shutdown();}}
-        var testDir=Directory.CreateTempSubdirectory("imts-ui-test-");
+        if(args[0]=="--monitor-drag"){try{return MonitorDragCheck();}finally{app.Shutdown();}}
+        if(args[0]=="--event-grid"){
+            try {
+                var probe=new MainWindow(null);
+                Check(probe.FindName("EventList") is DataGrid{CanUserResizeColumns:true,IsReadOnly:true},"event list uses resizable DataGrid headers without WPF stream-backed cursors");
+                probe.Show();probe.UpdateLayout();probe.Close();
+                Console.WriteLine("PASS: event grid headers and main window layout");return 0;
+            } finally {app.Shutdown();}
+        }
+        var testDir=Environment.GetEnvironmentVariable("IMTS_TEST_SCRATCH") is { Length:>0 } scratch
+            ? Directory.CreateDirectory(Path.Combine(scratch,"imts-ui-test-"+Guid.NewGuid().ToString("N")))
+            : Directory.CreateTempSubdirectory("imts-ui-test-");
         var config=Path.Combine(testDir.FullName,"display.json");
         var v103=Path.Combine(testDir.FullName,"v103.json");
         var mapped=Path.Combine(testDir.FullName,"rec_9999.txt");
@@ -90,6 +180,14 @@ static class Smoke {
                     endClock.Text==expected.Last.ToString("HH:mm:ss",System.Globalization.CultureInfo.InvariantCulture),item);
             }
             CheckTimeline("default calendar range matches viewport");
+            var ruler1=window.FindName("Ruler1Selector") as RadioButton;
+            var ruler2=window.FindName("Ruler2Selector") as RadioButton;
+            Check(ruler1 is {IsChecked:true}&&ruler2 is {IsChecked:false},"ruler column selectors default to ruler 1");
+            Check(viewport.DualRulers&&viewport.ActiveRuler==1,"trend uses dual rulers");
+            var startRuler=viewport.Cursor;
+            ruler2!.IsChecked=true;
+            Check(ruler1!.IsChecked==false&&viewport.ActiveRuler==2&&viewport.PassiveCursor==startRuler,"ruler column selects active position without moving either marker");
+            ruler1.IsChecked=true;
             var initial=viewport.Span;
             viewport.Zoom(.5,.1);Method("RefreshDetails").Invoke(window,null);
             Check(viewport.Span<initial,"test zoom reduced span");CheckTimeline("zoom sync updates date/time inputs");
@@ -114,7 +212,8 @@ static class Smoke {
             provider.Toggle();Check(group.IsChecked==false&&model[0].Items.All(x=>!x.Shown)&&model[1].Items.All(x=>x.Shown),"collapsed group clear; independent other group");
             model[0].Items[0].Shown=true;Check(group.IsChecked==null,"actual checkbox is indeterminate");
             provider.Toggle();Check(group.IsChecked==true&&model[0].Items.All(x=>x.Shown),"half selected becomes all checked");
-            var events=(ListView)window.FindName("EventList");
+            Check(window.FindName("EventList") is DataGrid{CanUserResizeColumns:true,IsReadOnly:true},"event list uses resizable DataGrid headers without WPF stream-backed cursors");
+            var events=(DataGrid)window.FindName("EventList");
             Wait((Task)Method("QueryEvents").Invoke(window,null)!);
             Check(events.Items.Count==0,"PDO-only plot must not report jumps");
             int n=model[0].Items.Count; var add=typeof(MainWindow).GetMethod("Add",BindingFlags.Instance|BindingFlags.NonPublic)!;
@@ -153,12 +252,17 @@ static class Smoke {
             rightPane.Width=new(283);
             CheckEventsCollapse(true);
             dockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Check(dockToggle.Content as string=="移到右侧"&&Grid.GetColumn(pane)==0&&Grid.GetRow(pane)==2&&ReferenceEquals(events.ItemsSource,result),"second click docks below without clearing results");
-            var values=(Dictionary<MonitorItem,TextBlock>)GetField("valueCells");
-            var real=model[0].Items[0]; var before=values[real].Text;
+            var values=(Dictionary<MonitorItem,(TextBlock First,TextBlock Second)>)GetField("valueCells");
+            var real=model[0].Items[0]; var cells=values[real]; var before=cells.First.Text;var secondBefore=cells.Second.Text;
+            string ExpectedRuler(double pos)=>data.Find(pos)?.Value(real.Signal) is double value&&double.IsFinite(value)?value.ToString("R",System.Globalization.CultureInfo.InvariantCulture):"—";
+            Check(before==ExpectedRuler(viewport.Cursor)&&secondBefore==ExpectedRuler(viewport.PassiveCursor),"ruler columns show their own raw values");
+            ruler2.IsChecked=true;
+            Check(cells.First.Text==before&&cells.Second.Text==secondBefore,"switching selection does not swap displayed columns");
+            ruler1.IsChecked=true;
             Check(before!="—","real ruler value on variable row");real.Shown=false;
-            Check(values[real].Text==before&&model[1].Items.All(x=>x.Shown),"hidden values remain and other panel unchanged");
+            Check(cells.First.Text==before&&cells.Second.Text==secondBefore&&model[1].Items.All(x=>x.Shown),"hidden values remain and other panel unchanged");
             model[0].SetAll(false);model[1].SetAll(false);
-            Check(values[real].Text==before,"readout still present even when no curve is visible");
+            Check(cells.First.Text==before&&cells.Second.Text==secondBefore,"readout still present even when no curve is visible");
             model[0].SetAll(true);model[1].SetAll(true);real.Shown=false;
             var categories=(ComboBox)window.FindName("CategoryPicker");categories.SelectedItem="线体 1 · PDO 位置";
             var directory=(ListBox)window.FindName("DirectoryList");

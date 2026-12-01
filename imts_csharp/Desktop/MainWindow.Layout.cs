@@ -28,7 +28,6 @@ public partial class MainWindow {
         DirectoryGap.Height=new(collapsed?0:9);
         DirectoryToggleButton.Content=collapsed?"展开":"收起";
     }
-    (MonitorPanel Panel,Point Origin)? dragPanel;
     record SegmentRow(Piece Piece) {
         public string Name=>Piece.Name;
         public string Kind=>!Piece.Valid?"占位 / 非数据":Piece.Snapshot?"快照":"连续卷";
@@ -100,7 +99,7 @@ public partial class MainWindow {
         var width=right?Math.Max(126,EventsPane.ActualWidth-32):0;
         EventTimeColumn.Width=right?Math.Min(102,width*.35):118;
         EventNameColumn.Width=right?Math.Min(155,width*.32):240;
-        EventValueColumn.Width=right?Math.Max(42,width-EventTimeColumn.Width-EventNameColumn.Width):200;
+        EventValueColumn.Width=right?Math.Max(42,width-EventTimeColumn.Width.Value-EventNameColumn.Width.Value):200;
     }
     double FitRightPane(double size)=>Math.Clamp(size,160,PlotLayout.ActualWidth>0?Math.Max(160,PlotLayout.ActualWidth-205):Math.Max(160,Width-720));
     void ScrollWhilePlotDragging(){
@@ -147,14 +146,6 @@ public partial class MainWindow {
         var rgb=dialog.Color;item.SetColor($"#{rgb.R:X2}{rgb.G:X2}{rgb.B:X2}");button.Background=TrendPlot.Ink(item);
     }
     sealed record FormsOwner(IntPtr Handle):System.Windows.Forms.IWin32Window;
-    void StartPanelDrag(MouseEventArgs e){
-        if(e.LeftButton!=MouseButtonState.Pressed){dragPanel=null;return;}if(dragPanel is not {} drag)return;
-        var p=e.GetPosition(this);if(Math.Abs(p.Y-drag.Origin.Y)<SystemParameters.MinimumVerticalDragDistance&&Math.Abs(p.X-drag.Origin.X)<SystemParameters.MinimumHorizontalDragDistance)return;
-        dragPanel=null;
-        var timer=new System.Windows.Threading.DispatcherTimer{Interval=TimeSpan.FromMilliseconds(85)};
-        timer.Tick+=(_,_)=>{var y=Mouse.GetPosition(MonitorScroll).Y;if(y<24&&y>-30)MonitorScroll.LineUp();else if(y>MonitorScroll.ActualHeight-24&&y<MonitorScroll.ActualHeight+30)MonitorScroll.LineDown();};
-        timer.Start();try{DragDrop.DoDragDrop(MonitorList,drag.Panel,DragDropEffects.Move);}finally{timer.Stop();}
-    }
     void MovePlotPanel(MonitorPanel from,MonitorPanel to)=>MovePanel(from,to);
     void MovePanel(MonitorPanel from,MonitorPanel to){var a=panels.IndexOf(from);var b=panels.IndexOf(to);if(a<0||b<0||a==b)return;panels.Move(a,b);PanelPicker.SelectedItem=from;RebuildMonitor();Render();SaveConfiguration();}
 }

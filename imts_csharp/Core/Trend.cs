@@ -44,6 +44,21 @@ public sealed class MonitorPanel(string name,string? group=null):INotifyProperty
         if(!Items.Remove(item))return false;
         item.PropertyChanged-=ItemChanged;Changed();return true;
     }
+    public bool MoveItemTo(MonitorItem item,MonitorPanel target,int boundary){
+        int from=Items.IndexOf(item);
+        if(from<0||boundary<0||boundary>target.Items.Count)return false;
+        if(ReferenceEquals(this,target)){
+            int to=boundary>from?boundary-1:boundary;
+            if(from==to)return false;
+            Items.Move(from,to);Changed();return true;
+        }
+        if(target.Items.Any(other=>other.Signal.Key==item.Signal.Key))return false;
+        item.PropertyChanged-=ItemChanged;
+        Items.RemoveAt(from);
+        item.PropertyChanged+=target.ItemChanged;
+        target.Items.Insert(boundary,item);
+        Changed();target.Changed();return true;
+    }
     void ItemChanged(object? sender,PropertyChangedEventArgs e){if(!batching)Changed();}
     public void SetAll(bool shown) {
         batching=true;
@@ -56,13 +71,30 @@ public sealed class MonitorPanel(string name,string? group=null):INotifyProperty
 }
 public sealed class TrendWindow {
     public double First{get;} public double Last{get;} public double Lo{get;private set;} public double Hi{get;private set;}
-    public double Span=>Hi-Lo; public double Cursor{get;private set;}
-    public TrendWindow(double first,double last,double cursor) {First=first;Last=Math.Max(first+1,last);Lo=First;Hi=Last;Move(cursor);}
+    double ruler1,ruler2;
+    public double Span=>Hi-Lo;
+    public bool DualRulers{get;}
+    public int ActiveRuler{get;private set;}=1;
+    public double Cursor=>ActiveRuler==1?ruler1:ruler2;
+    public double PassiveCursor=>ActiveRuler==1?ruler2:ruler1;
+    public TrendWindow(double first,double last,double cursor,bool dualRulers=false) {
+        First=first;Last=Math.Max(first+1,last);Lo=First;Hi=Last;DualRulers=dualRulers;LastSample=Math.Max(first,last);
+        Move(cursor);ruler2=Math.Abs(ruler1-First)<Math.Abs(ruler1-LastSample)?LastSample:First;
+    }
+    public void SelectRuler(int ruler){
+        if(ruler==1||(DualRulers&&ruler==2))ActiveRuler=ruler;
+        else throw new ArgumentOutOfRangeException(nameof(ruler));
+    }
+    public bool Contains(double position)=>position>=Lo&&position<=Hi;
     public void Set(double lo,double span)=>SetCore(lo,span,1);
     public void SetSamples(long first,long last)=>SetCore(first-(first==last?.25:0),Math.Max(.5,last-first),.5);
-    void SetCore(double lo,double span,double minSpan){span=Math.Clamp(span,minSpan,Last-First);Lo=Math.Clamp(lo,First,Last-span);Hi=Lo+span;Move(Cursor);}
+    void SetCore(double lo,double span,double minSpan){span=Math.Clamp(span,minSpan,Last-First);Lo=Math.Clamp(lo,First,Last-span);Hi=Lo+span;if(!DualRulers)Move(Cursor);}
     public void Scroll(double sx){ if(sx<Lo)Set(sx,Span);else if(sx>Hi)Set(sx-Span,Span);Move(sx); }
-    public void Move(double sx)=>Cursor=Math.Clamp(sx,Lo,Hi);
+    public void Move(double sx){
+        sx=DualRulers?Math.Clamp(sx,First,LastSample):Math.Clamp(sx,Lo,Hi);
+        if(ActiveRuler==1)ruler1=sx;else ruler2=sx;
+    }
+    double LastSample{get;}
     public void Zoom(double fraction,double factor){double anchor=Lo+Span*fraction;double length=Math.Clamp(Span*factor,1,Last-First);Set(anchor-length*fraction,length);}
 }
 public sealed record DataBlock(Piece Piece,long Start,uint[] Seconds,uint[] Millis,Dictionary<string,double[]> Values) {public long End=>Start+Piece.Count-1; public Dictionary<string,Lazy<TraceIndex>> Index {get;}=Values.ToDictionary(kv=>kv.Key,kv=>new Lazy<TraceIndex>(()=>new TraceIndex(kv.Value)));}

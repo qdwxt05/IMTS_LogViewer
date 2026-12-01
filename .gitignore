@@ -2,6 +2,7 @@
 /[Ll]ogs/
 /[Ll]ogs_old/
 /发布/
+/local_data/
 /release-rebuild/
 
 # Generated Python/.NET files

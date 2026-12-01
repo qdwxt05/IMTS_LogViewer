@@ -1,0 +1,42 @@
+﻿param([string]$Dotnet='dotnet')
+$ErrorActionPreference='Stop'
+$repo=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
+$desktop=Join-Path $repo 'imts_csharp/Desktop'
+$project=Join-Path $desktop 'Desktop.csproj'
+$branch=(& git -C $repo branch --show-current)
+if($LASTEXITCODE -or $branch -ne 'codex/csharp-net8'){throw 'Use the codex/csharp-net8 branch.'}
+[xml]$projectXml=Get-Content -LiteralPath $project -Raw
+$version=[string]($projectXml.Project.PropertyGroup.Version | Where-Object {$_})
+if($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'){throw 'Invalid version in Desktop.csproj.'}
+$local=Join-Path $repo 'local_data/releases/CSharp'
+$release=Join-Path $local 'release'
+$versionDir=Join-Path $local "V$version"
+$base="IMTS_LogViewer_CS_V$version"
+$zip=Join-Path $release "$base.zip"
+if((Test-Path -LiteralPath $versionDir) -or (Test-Path -LiteralPath $zip)){throw "Version $version already exists. No files changed."}
+[void][IO.Directory]::CreateDirectory($release)
+$stage=Join-Path $local ('.stage-'+[guid]::NewGuid().ToString('N'))
+[void][IO.Directory]::CreateDirectory($stage)
+$payload=Join-Path $stage $base
+$stageZip=Join-Path $stage "$base.zip"
+try {
+    & $Dotnet publish $project -c Release -r win-x64 --self-contained true -p:RuntimeFrameworkVersion=8.0.34 -p:PublishSingleFile=false -p:DebugType=none -p:DebugSymbols=false -o $payload
+    if($LASTEXITCODE){throw "dotnet publish failed ($LASTEXITCODE)."}
+    foreach($script in 'Start-Safe.cmd','IMTS_HostDiag.cmd'){Copy-Item -LiteralPath (Join-Path $desktop $script) -Destination $payload}
+    foreach($file in 'IMTS.LogWorkbench.exe','coreclr.dll','PresentationFramework.dll'){
+        if(!(Test-Path -LiteralPath (Join-Path $payload $file) -PathType Leaf)){throw "Missing publication file: $file"}
+    }
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    [IO.Compression.ZipFile]::CreateFromDirectory($payload,$stageZip,[IO.Compression.CompressionLevel]::Optimal,$true)
+    $archive=[IO.Compression.ZipFile]::OpenRead($stageZip)
+    try {if(!$archive.GetEntry("$base/IMTS.LogWorkbench.exe")){throw 'Invalid ZIP root.'}}finally{$archive.Dispose()}
+    [IO.Directory]::Move($payload,$versionDir)
+    [IO.File]::Move($stageZip,$zip)
+    [IO.Directory]::Delete($stage,$false)
+    $hash=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
+    Add-Content -LiteralPath (Join-Path $local 'SHA256SUMS.txt') -Value "$hash  release/$base.zip" -Encoding utf8
+    Get-Item -LiteralPath $versionDir,$zip
+} catch {
+    if(Test-Path -LiteralPath $stage){Write-Warning "Staged files retained at $stage"}
+    throw
+}
