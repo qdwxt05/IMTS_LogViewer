@@ -1,29 +1,42 @@
-# IMTS 磁驱日志工具
+# IMTS 磁驱日志分析器｜Python 版
 
-本仓库保存 IMTS 日志分析器、Windows 发布工具和独立的 SSH 日志下载器。
+**用桌面版看曲线，用批量导出器整理 CSV。** 面向 Windows 的 Python / Tkinter 离线工具，适合从磁驱日志定位异常，再把指定设备或时间段的数据交给表格或脚本继续处理。
 
-## 目录
+[下载 Python 版](https://github.com/qdwxt05/IMTS_LogViewer/releases/tag/Py_V2.1.2) · [桌面使用说明](docs/磁驱日志分析器_使用说明.md) · [C# 分支](https://github.com/qdwxt05/IMTS_LogViewer/tree/codex/csharp-net8)
 
-| 路径 | 内容 |
-| --- | --- |
-| `src/log_csv_tool/` | Python 桌面分析器、日志解码和 CSV 导出。 |
-| `src/release_tools/` | Python 分析器构建、历史源码和发布工具。 |
-| `src/ssh_log_downloader/` | SSH/SFTP 日志下载器源码、测试、构建脚本及第三方许可。 |
-| `imts_csharp/` | C# WPF 版源码；只在 `codex/csharp-net8` 分支维护，本分支不包含。 |
-| `tools/` | 本机开发和检查入口。 |
-| `docs/` | 使用说明、维护规则、字段复核和设计记录。 |
-| `local_data/` | 日志样本、配置、快捷方式、测试环境和发布包；不提交 Git。 |
+## 打开一批日志
 
-## 启动
+1. **便携运行**：解压 Python 发布 ZIP，双击其中的 Windows x64 EXE。无需单独安装 Python。
+2. **从源码运行**：双击根目录 `启动磁驱日志分析器.cmd`。需要 Python 3.10 或更高版本，且包含 Tkinter；分析器无需额外安装 pip 包。
+3. 打开或拖入已复制完成的日志目录，或单个 `rec_编号.txt` / `log_编号.txt`。不同控制器的日志分开打开。
 
-- `启动磁驱日志分析器.cmd`：用源码启动 Python 分析器。
-- `启动SSH日志下载器.cmd`：启动已迁移的下载器，并把新批次默认放入 `local_data/logs/SSH/`。
-- `启动CSharp趋势试用版.cmd`：启动 C# 试用包；仅在该分支已有构建产物时可用。
+## 桌面分析：先定位，再导出
 
-## 检查
+- **趋势与快照**：查看两线体的 PDO、动子、工位和进出口信号；可用滚轮缩放、拖动图面平移，用标尺读原值及对应采样。
+- **自定义分图**：按名称或类别添加变量。每个分图内显示曲线、标尺值和颜色；可改色、排序，并保存显示配置。
+- **按类分组**：按线体、设备 ID 或原始槽位排查，区分「全零」和「无有效数据」。
+- **日志总览与跳变**：检查连续段、快照和采样断点；查找图窗内已显示的非 PDO 信号变化，双击结果定位。
+- **CSV**：按当前图窗导出已显示信号，或把所选片段／全部连续卷导出为总 CSV。
+
+## 批量导出：不打开界面也能筛数据
+
+从根目录运行。示例中的 `--out` 必须指向尚不存在的目录：
 
 ```powershell
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\tools\check.ps1
+.\src\log_csv_tool\start_export.cmd .\local_data\logs\Logs --mover 83 --out .\local_data\csv_exports\mover83
 ```
 
-发布与分支规则见 [docs/维护分支.md](docs/维护分支.md)，SSH 下载器构建见 [src/ssh_log_downloader/SOURCE_README.md](src/ssh_log_downloader/SOURCE_README.md)。
+支持按动子 ID、工位 ID 和 PLC 本地时间筛选。输出 `samples.csv`（采样）、`segments.csv`（片段索引）和 `issues.csv`（诊断）。时间筛选包含 `--start`，不包含 `--end`。详见[命令行说明与字段口径](src/log_csv_tool/README.md)。
+
+**数据边界：** 只支持已核对的 1176 字节 `ST_LogRow` 布局。分析器和导出器只读日志、不连接 PLC；缺样不插值，原始 `nMs` 不当作真实毫秒。
+
+## 源码与维护
+
+| 目录 | 内容 |
+| --- | --- |
+| [`src/log_csv_tool/`](src/log_csv_tool/) | 分析界面、解码、批量导出及测试。 |
+| [`src/release_tools/`](src/release_tools/README.md) | Python 便携版构建与发布。 |
+| [`src/ssh_log_downloader/`](src/ssh_log_downloader/SOURCE_README.md) | 独立 SSH/SFTP 日志下载器，可用根目录 `启动SSH日志下载器.cmd` 启动。 |
+| [`docs/`](docs/) | 使用指南、字段复核和分支约定。 |
+
+`codex/python` 只维护 Python 版；C# 版在另一条分支。本机日志、配置、诊断与发布包放在 `local_data/`，不提交 Git。[查看分支与发布规则](docs/维护分支.md)。
