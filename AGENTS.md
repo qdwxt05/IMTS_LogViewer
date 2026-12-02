@@ -16,6 +16,7 @@
 - 发布根目录为 `local_data/releases/`，直接分 `CSharp/`、`Python/`，不建 `发布/` 中间层。该目录不进入 Git。
 - 每次本机 C# 发版同时交付 `local_data/releases/CSharp/release/IMTS_LogViewer_CS_Vx.y.z.zip` 和 `local_data/releases/CSharp/Vx.y.z/`，后者必须含可直接执行的 `IMTS.LogWorkbench.exe`、运行时和所有依赖，不能只放 EXE。
 - 优先运行 `tools/Publish-CSharpLocal.ps1`；不覆盖已有版本。Python 本机版本目录和 ZIP 分别放在 `local_data/releases/Python/Vx.y.z/`、`local_data/releases/Python/release/`。
+- 每次本机发版成功后刷新项目根目录的 `IMTS Python.lnk`、`IMTS CSharp.lnk`，按各自目录中可运行的最高版本设置目标。手动放入本机版本后运行 `tools/Update-LocalShortcuts.ps1`；快捷方式不进入 Git。
 
 # GitHub 发布
 

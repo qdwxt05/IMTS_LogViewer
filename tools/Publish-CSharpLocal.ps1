@@ -35,6 +35,7 @@ try {
     [IO.Directory]::Delete($stage,$false)
     $hash=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
     Add-Content -LiteralPath (Join-Path $local 'SHA256SUMS.txt') -Value "$hash  release/$base.zip" -Encoding utf8
+    & (Join-Path $PSScriptRoot 'Update-LocalShortcuts.ps1') -ProjectRoot $repo
     Get-Item -LiteralPath $versionDir,$zip
 } catch {
     if(Test-Path -LiteralPath $stage){Write-Warning "Staged files retained at $stage"}
