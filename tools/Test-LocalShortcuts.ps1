@@ -7,14 +7,19 @@ function Add-Files($relative,[string[]]$files){
     [void][IO.Directory]::CreateDirectory($dir)
     foreach($file in $files){[IO.File]::WriteAllText((Join-Path $dir $file),'fixture')}
 }
-function Assert-Link($edition,$relative){
+function Assert-Link($edition,$relative,$icon=(Join-Path $fixture '1.ico')){
     $shortcut=$shell.CreateShortcut((Join-Path $fixture "IMTS $edition.lnk"))
     $target=Join-Path $fixture ('local_data/releases/'+$relative.Replace('/','\'))
+    if($shortcut.IconLocation -ne "$icon,0"){throw "$edition icon mismatch: $($shortcut.IconLocation) versus $icon,0"}
     if($shortcut.TargetPath -ne $target -or $shortcut.WorkingDirectory -ne [IO.Path]::GetDirectoryName($target) -or $shortcut.Arguments){
         throw "$edition target mismatch: $($shortcut.TargetPath) versus $target"
     }
 }
 try {
+    $repo=Split-Path $PSScriptRoot -Parent
+    $asset=Join-Path $repo '1.ico'
+    if(!(Test-Path -LiteralPath $asset -PathType Leaf)){$asset=Join-Path $repo 'src/1.ico'}
+    Copy-Item -LiteralPath $asset -Destination $fixture
     $cs=@('IMTS.LogWorkbench.exe','coreclr.dll','PresentationFramework.dll')
     Add-Files 'Python/V2.1.9' @('IMTS_日志分析软件_V2.1.9.exe')
     Add-Files 'Python/V2.1.10' @('IMTS_日志分析软件_V2.1.10.exe')
@@ -35,7 +40,13 @@ try {
     & $helper -ProjectRoot $fixture
     Assert-Link Python 'Python/V2.2.0/IMTS_日志分析软件_V2.2.0.exe'
     Assert-Link CSharp 'CSharp/V2.0.11/IMTS.LogWorkbench.exe'
-    'PASS: version ordering, complete releases only, both shortcuts retarget correctly'
+    $src=Join-Path $fixture 'src'
+    [void][IO.Directory]::CreateDirectory($src)
+    Move-Item -LiteralPath (Join-Path $fixture '1.ico') -Destination $src
+    & $helper -ProjectRoot $fixture
+    Assert-Link Python 'Python/V2.2.0/IMTS_日志分析软件_V2.2.0.exe' (Join-Path $src '1.ico')
+    Assert-Link CSharp 'CSharp/V2.0.11/IMTS.LogWorkbench.exe' (Join-Path $src '1.ico')
+    'PASS: complete releases, numeric ordering, retargeting, and project icons in both layouts'
 } finally {
     $target=(Resolve-Path -LiteralPath $fixture).Path
     $temp=[IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\')+'\'
