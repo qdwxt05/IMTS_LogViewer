@@ -152,7 +152,8 @@ def build(version: str, scratch: Path, csc: Path, runtime: Path) -> Path:
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--version', action='append', choices=VERSIONS, help='repeat to select versions (default: build all)')
-    p.add_argument('--out', type=Path, default=ROOT / 'local_data' / 'releases' / '发布' / 'Python',
+    local_out = ROOT / 'local_data' / 'releases' / 'Python'
+    p.add_argument('--out', type=Path, default=local_out,
                    help='destination directory; version folders must not exist')
     p.add_argument('--csc', type=Path, default=Path(os.environ.get('WINDIR', 'C:/Windows')) /
                    'Microsoft.NET/Framework64/v4.0.30319/csc.exe')
@@ -177,6 +178,9 @@ def main(argv=None):
             dest = args.out / f'V{version}'
             dest.mkdir(parents=True, exist_ok=False)
             print(shutil.copy2(exe, dest / exe.name), flush=True)
+    if args.out.resolve() == local_out.resolve():
+        subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
+                        '-File', str(ROOT / 'tools' / 'Update-LocalShortcuts.ps1')], check=True, cwd=ROOT)
     return 0
 
 
