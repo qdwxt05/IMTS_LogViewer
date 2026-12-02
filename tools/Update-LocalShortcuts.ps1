@@ -1,6 +1,10 @@
 ﻿param([string]$ProjectRoot=(Join-Path $PSScriptRoot '..'))
 $ErrorActionPreference='Stop'
 $root=(Resolve-Path -LiteralPath $ProjectRoot).Path
+$icon=Join-Path $root '1.ico'
+if(!(Test-Path -LiteralPath $icon -PathType Leaf)){$icon=Join-Path $root 'src/1.ico'}
+if(!(Test-Path -LiteralPath $icon -PathType Leaf)){throw 'Project 1.ico not found.'}
+$iconLocation="$icon,0"
 $releases=Join-Path $root 'local_data/releases'
 $shell=New-Object -ComObject WScript.Shell
 function Test-ReleaseFile([string]$directory,[string]$name){
@@ -27,10 +31,10 @@ foreach($edition in 'Python','CSharp'){
     $link.TargetPath=$latest.Target
     $link.WorkingDirectory=$latest.Directory
     $link.Arguments=''
-    $link.IconLocation="$($latest.Target),0"
+    $link.IconLocation=$iconLocation
     $link.Description="IMTS $edition V$($latest.Version)"
     $link.Save()
     $saved=$shell.CreateShortcut($path)
-    if($saved.TargetPath -ne $latest.Target -or $saved.WorkingDirectory -ne $latest.Directory -or $saved.Arguments){throw "Could not verify $path"}
+    if($saved.TargetPath -ne $latest.Target -or $saved.WorkingDirectory -ne $latest.Directory -or $saved.Arguments -or $saved.IconLocation -ne $iconLocation){throw "Could not verify $path"}
     Write-Host "$path -> $($saved.TargetPath)"
 }
