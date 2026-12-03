@@ -26,17 +26,48 @@ public sealed class TraceIndex {
         return(values[a.Min]<=values[b.Min]?a.Min:b.Min,values[a.Max]>=values[b.Max]?a.Max:b.Max);
     }
     public (int Min,int Max) Range(int first,int last) {
-        (int,int) result=(-1,-1);
-        void Scan(int lo,int hi){for(int i=lo;i<=hi;i++)if(double.IsFinite(values[i]))result=Merge(result,(i,i));}
-        if(first>last)return result;
+        if(first>last)return (-1,-1);
         // Waveform buckets often match a whole aligned subtree. Read it directly.
         int count=last-first+1;
         if(count>=Chunk&&(count&(count-1))==0&&(first&(count-1))==0)
             return nodes[(leaves+first/Chunk)/(count/Chunk)];
+        int minIdx=-1,maxIdx=-1;
+        double minVal=double.PositiveInfinity,maxVal=double.NegativeInfinity;
         int a=(first+Chunk-1)/Chunk,z=(last+1)/Chunk;
-        if(a>=z){Scan(first,last);return result;}
-        Scan(first,a*Chunk-1);Scan(z*Chunk,last);
-        for(a+=leaves,z+=leaves;a<z;a/=2,z/=2){if((a&1)==1)result=Merge(result,nodes[a++]);if((z&1)==1)result=Merge(result,nodes[--z]);}
-        return result;
+        if(a>=z){
+            for(int i=first;i<=last;i++){
+                double v=values[i];
+                if(double.IsFinite(v)){if(v<minVal||minIdx<0){minVal=v;minIdx=i;}if(v>maxVal||maxIdx<0){maxVal=v;maxIdx=i;}}
+            }
+            return (minIdx,maxIdx);
+        }
+        int leftEnd=a*Chunk-1;
+        for(int i=first;i<=leftEnd;i++){
+            double v=values[i];
+            if(double.IsFinite(v)){if(v<minVal||minIdx<0){minVal=v;minIdx=i;}if(v>maxVal||maxIdx<0){maxVal=v;maxIdx=i;}}
+        }
+        for(int i=z*Chunk;i<=last;i++){
+            double v=values[i];
+            if(double.IsFinite(v)){if(v<minVal||minIdx<0){minVal=v;minIdx=i;}if(v>maxVal||maxIdx<0){maxVal=v;maxIdx=i;}}
+        }
+        for(a+=leaves,z+=leaves;a<z;a>>=1,z>>=1){
+            if((a&1)==1){
+                var n=nodes[a++];
+                if(n.Min>=0){
+                    double loV=values[n.Min],hiV=values[n.Max];
+                    if(minIdx<0||loV<minVal||(loV==minVal&&n.Min<minIdx)){minVal=loV;minIdx=n.Min;}
+                    if(maxIdx<0||hiV>maxVal||(hiV==maxVal&&n.Max<maxIdx)){maxVal=hiV;maxIdx=n.Max;}
+                }
+            }
+            if((z&1)==1){
+                var n=nodes[--z];
+                if(n.Min>=0){
+                    double loV=values[n.Min],hiV=values[n.Max];
+                    if(minIdx<0||loV<minVal||(loV==minVal&&n.Min<minIdx)){minVal=loV;minIdx=n.Min;}
+                    if(maxIdx<0||hiV>maxVal||(hiV==maxVal&&n.Max<maxIdx)){maxVal=hiV;maxIdx=n.Max;}
+                }
+            }
+        }
+        return (minIdx,maxIdx);
     }
 }

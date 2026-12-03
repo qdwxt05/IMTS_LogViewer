@@ -5,7 +5,7 @@ $desktop=Join-Path $repo 'imts_csharp/Desktop'
 $project=Join-Path $desktop 'Desktop.csproj'
 $branch=(& git -C $repo branch --show-current)
 if($LASTEXITCODE -or $branch -ne 'main/csharp-net8'){throw 'Use the main/csharp-net8 branch.'}
-[xml]$projectXml=Get-Content -LiteralPath $project -Raw
+[xml]$projectXml=Get-Content -LiteralPath $project -Raw -Encoding UTF8
 $version=[string]($projectXml.Project.PropertyGroup.Version | Where-Object {$_})
 if($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'){throw 'Invalid version in Desktop.csproj.'}
 $local=Join-Path $repo 'local_data/releases/CSharp'
@@ -26,8 +26,15 @@ try {
     foreach($file in 'IMTS.LogWorkbench.exe','coreclr.dll','PresentationFramework.dll'){
         if(!(Test-Path -LiteralPath (Join-Path $payload $file) -PathType Leaf)){throw "Missing publication file: $file"}
     }
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    [IO.Compression.ZipFile]::CreateFromDirectory($payload,$stageZip,[IO.Compression.CompressionLevel]::Optimal,$true)
+    Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem
+    $outZip=[IO.Compression.ZipFile]::Open($stageZip,[IO.Compression.ZipArchiveMode]::Create)
+    try {
+        $prefix=$payload.TrimEnd('\','/')
+        foreach($item in Get-ChildItem -LiteralPath $payload -Recurse -File){
+            $rel=$item.FullName.Substring($prefix.Length+1).Replace('\','/')
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($outZip,$item.FullName,"$base/$rel",[IO.Compression.CompressionLevel]::Optimal)
+        }
+    } finally {$outZip.Dispose()}
     $archive=[IO.Compression.ZipFile]::OpenRead($stageZip)
     try {if(!$archive.GetEntry("$base/IMTS.LogWorkbench.exe")){throw 'Invalid ZIP root.'}}finally{$archive.Dispose()}
     [IO.Directory]::Move($payload,$versionDir)

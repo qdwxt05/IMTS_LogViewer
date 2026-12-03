@@ -532,6 +532,26 @@ static class Smoke {
                 var plot=(TrendPlot)w.FindName("InspectionPlot");
                 void Key(System.Windows.Input.Key key)=>plot.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,keys,0,key){RoutedEvent=System.Windows.Input.Keyboard.KeyDownEvent});
                 Key(System.Windows.Input.Key.D1);Check(range.ActiveRuler==1,"digit shortcut selects first inspection ruler");
+                double r1Pos=range.Cursor,r2Pos=range.PassiveCursor;
+                void RightClick(){
+                    plot.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0,System.Windows.Input.MouseButton.Right){RoutedEvent=UIElement.MouseRightButtonDownEvent});
+                    plot.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0,System.Windows.Input.MouseButton.Right){RoutedEvent=UIElement.MouseRightButtonUpEvent});
+                }
+                RightClick();Check(range.ActiveRuler==2&&((RadioButton)w.FindName("InspectionRuler2")).IsChecked==true&&range.Cursor==r2Pos&&range.PassiveCursor==r1Pos,"right-click switches ruler 1 to 2 without moving markers");
+                RightClick();Check(range.ActiveRuler==1&&((RadioButton)w.FindName("InspectionRuler1")).IsChecked==true&&range.Cursor==r1Pos&&range.PassiveCursor==r2Pos,"second right-click switches ruler 2 back to 1");
+                range.Set(range.First+1,1.5);
+                double loBefore=range.Lo,cursorBefore=range.Cursor;
+                plot.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0,System.Windows.Input.MouseButton.Middle){RoutedEvent=UIElement.MouseDownEvent});
+                var dragField=typeof(TrendPlot).GetField("drag",BindingFlags.Instance|BindingFlags.NonPublic)!;
+                var dragValue=dragField.GetValue(plot)!;
+                var dragStart=(double)dragValue.GetType().GetField("Item1")!.GetValue(dragValue)!;
+                var applyMove=typeof(TrendPlot).GetMethod("ApplyDragMove",BindingFlags.Instance|BindingFlags.NonPublic)!;
+                applyMove.Invoke(plot,[dragStart-80d]);
+                Check(range.Lo>loBefore,"middle-button drag left pans viewport right");
+                applyMove.Invoke(plot,[dragStart+80d]);
+                Check(range.Lo<loBefore,"middle-button drag right pans viewport left");
+                plot.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0,System.Windows.Input.MouseButton.Middle){RoutedEvent=UIElement.MouseUpEvent});
+                Check(dragField.GetValue(plot) is null&&range.Cursor==cursorBefore,"middle-button release ends pan without moving active ruler");
                 range.Zoom(.5,.5);Key(System.Windows.Input.Key.Home);Check(range.Lo==range.First&&range.Hi==range.Last,"Home restores bounds");
             }
             Picker("InspectionPicker").SelectedItem="线体1";Ready();

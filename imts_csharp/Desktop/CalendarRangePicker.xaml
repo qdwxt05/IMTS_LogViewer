@@ -4,17 +4,17 @@
  xmlns:local="clr-namespace:Imts.Desktop" IsEnabled="False">
  <StackPanel>
   <WrapPanel>
-   <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
-    <TextBlock Text="开始" VerticalAlignment="Center" Margin="0,0,5,0"/>
-    <DatePicker CalendarStyle="{StaticResource WorkbenchCalendar}" x:Name="StartDate" Width="124" VerticalContentAlignment="Center" Margin="0,0,5,0" Loaded="CalendarOnly" AutomationProperties.Name="开始日期" ToolTip="选择开始日期"/>
+   <StackPanel Orientation="Horizontal" Margin="0,0,12,4">
+    <TextBlock Text="开始" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12" Foreground="{StaticResource Muted}"/>
+    <DatePicker Style="{StaticResource WorkbenchDatePicker}" x:Name="StartDate" Width="122" Margin="0,0,5,0" Loaded="CalendarOnly" AutomationProperties.Name="开始日期" ToolTip="选择开始日期"/>
     <local:TimeWheelPicker x:Name="StartTime" AutomationProperties.Name="开始时间"/>
    </StackPanel>
    <StackPanel Orientation="Horizontal" Margin="0,0,10,4">
-    <TextBlock Text="结束" VerticalAlignment="Center" Margin="0,0,5,0"/>
-    <DatePicker CalendarStyle="{StaticResource WorkbenchCalendar}" x:Name="EndDate" Width="124" VerticalContentAlignment="Center" Margin="0,0,5,0" Loaded="CalendarOnly" AutomationProperties.Name="结束日期" ToolTip="选择结束日期"/>
+    <TextBlock Text="结束" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12" Foreground="{StaticResource Muted}"/>
+    <DatePicker Style="{StaticResource WorkbenchDatePicker}" x:Name="EndDate" Width="122" Margin="0,0,5,0" Loaded="CalendarOnly" AutomationProperties.Name="结束日期" ToolTip="选择结束日期"/>
     <local:TimeWheelPicker x:Name="EndTime" AutomationProperties.Name="结束时间"/>
    </StackPanel>
   </WrapPanel>
-  <TextBlock x:Name="RangeError" Visibility="Collapsed" Foreground="#AA3030" TextWrapping="Wrap"/>
+  <TextBlock x:Name="RangeError" Visibility="Collapsed" Foreground="#B42318" FontSize="12" Margin="0,1,0,3" TextWrapping="Wrap"/>
  </StackPanel>
 </UserControl>

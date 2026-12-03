@@ -53,6 +53,7 @@ public partial class MainWindow {
     InspectionRow[] inspectionRows=[];
     InspectionSection? inspectionSection;
     bool settingInspectionChecks;
+    (DataView? View,double Cursor,double Passive,int Active,int Rows) inspectionDetailCache;
     Dictionary<string,Coverage> inspectionState=[];
     string? inspectionCategory;
     InspectionGroup? inspectionChart;
@@ -95,6 +96,7 @@ public partial class MainWindow {
     void ClearChart(string message){
         CancelInspection();
         if(Inspecting)ClearEvents();
+        inspectionDetailCache=default;
         if(inspectionPanel is {} old)old.PropertyChanged-=InspectionChecksChanged;
         inspectionPanel=null;inspectionView=null;inspectionRows=[];inspectionSection=null;inspectionState=[];inspectionChart=null;
         InspectionAll.DataContext=null;InspectionAll.IsEnabled=false;
@@ -187,9 +189,12 @@ public partial class MainWindow {
         inspectionCache.AddFirst((key,data));inspectionCacheUsed+=data.StorageBytes;
     }
     void ShowInspection(InspectionData data){
+        inspectionDetailCache=default;
         inspectionView=data.View;inspectionState=data.States;
         inspectionRange??=new(inspectionView.Lo,inspectionView.Hi,inspectionView.Snapshot?inspectionView.Hi:inspectionView.Lo,dualRulers:true);
-        inspectionRange.SelectRuler(InspectionRuler2.IsChecked==true?2:1);
+        int active=InspectionRuler2.IsChecked==true?2:1;
+        inspectionRange.SelectRuler(active);
+        InspectionList.Tag=active.ToString(System.Globalization.CultureInfo.InvariantCulture);
         foreach(var row in inspectionRows)row.UpdateState(inspectionState[row.Key]);
         RenderInspection();
     }
@@ -222,12 +227,18 @@ public partial class MainWindow {
     }
     void FocusInspectionPlot(object s,RoutedEventArgs e)=>InspectionPlot.Focus();
     void SelectInspectionRuler(object s,RoutedEventArgs e){
+        int active=ReferenceEquals(s,InspectionRuler2)?2:1;
+        if(InspectionList is not null)InspectionList.Tag=active.ToString(System.Globalization.CultureInfo.InvariantCulture);
         if(inspectionRange is not {} r)return;
-        r.SelectRuler(ReferenceEquals(s,InspectionRuler2)?2:1);
+        r.SelectRuler(active);
         InspectionPlot.InvalidateVisual();RefreshInspectionValues();
     }
     void RefreshInspectionValues(){
         InspectionCalendarRange?.Sync(inspectionView,inspectionRange);
+        int active=inspectionRange?.ActiveRuler??(InspectionRuler2.IsChecked==true?2:1);
+        var key=(inspectionView,inspectionRange?.Cursor??double.NaN,inspectionRange?.PassiveCursor??double.NaN,active,inspectionRows.Length);
+        if(inspectionDetailCache.View is not null&&ReferenceEquals(inspectionDetailCache.View,key.inspectionView)&&inspectionDetailCache==key)return;
+        inspectionDetailCache=key;
         var hit=inspectionView?.Find(inspectionRange?.Cursor??0);
         InspectionTime.Text=inspectionView is {} data&&inspectionRange is {} time&&data.Blocks.Length>0?
             hit is null?$"{data.Time(time.Cursor)}   ·   无采样":$"{data.Time(time.Cursor)}   ·   {hit.Name}   ·   行 {hit.Row:N0}   ·   nSeq {hit.Sequence}   ·   PLC {Layout.LocalTime(hit.Block.Seconds[hit.Index])}":"未载入采样";

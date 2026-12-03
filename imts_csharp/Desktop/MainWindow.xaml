@@ -1,197 +1,344 @@
 <Window x:Class="Imts.Desktop.MainWindow" xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" xmlns:local="clr-namespace:Imts.Desktop"
- Title="IMTS 日志分析 · 趋势工作台" Icon="1.ico" Width="1340" Height="860" MinWidth="980" MinHeight="660" WindowStartupLocation="CenterScreen" Background="{StaticResource WorkbenchBackground}" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13" AllowDrop="True" Drop="DropLog">
+ Title="IMTS 日志分析 · 趋势工作台" Icon="1.ico" Width="1340" Height="860" MinWidth="980" MinHeight="660" WindowStartupLocation="CenterScreen" Background="{StaticResource WorkbenchBackground}" FontFamily="Microsoft YaHei UI, Segoe UI" FontSize="13" AllowDrop="True" Drop="DropLog" UseLayoutRounding="True" SnapsToDevicePixels="True" TextOptions.TextFormattingMode="Display">
  <Window.Resources>
-  <GridLength x:Key="MonitorRulerWidth">84</GridLength>
+  <GridLength x:Key="MonitorRulerWidth">80</GridLength>
   <ControlTemplate x:Key="MonitorMemberTemplate" TargetType="ListBox"><ItemsPresenter/></ControlTemplate>
-  <Style x:Key="InspectionReading" TargetType="TextBlock"><Setter Property="FontFamily" Value="Consolas"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="TextAlignment" Value="Right"/><Setter Property="Padding" Value="0,0,4,0"/><Setter Property="TextTrimming" Value="CharacterEllipsis"/></Style>
+  <Style x:Key="InspectionReading" TargetType="TextBlock">
+   <Setter Property="FontFamily" Value="Consolas"/>
+   <Setter Property="FontSize" Value="12"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="TextAlignment" Value="Right"/>
+   <Setter Property="Padding" Value="0,0,6,0"/>
+   <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+   <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+  </Style>
+  <Style x:Key="InspectionReading1" TargetType="TextBlock" BasedOn="{StaticResource InspectionReading}">
+   <Style.Triggers>
+    <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=DataGrid}}" Value="1">
+     <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+     <Setter Property="FontWeight" Value="SemiBold"/>
+    </DataTrigger>
+   </Style.Triggers>
+  </Style>
+  <Style x:Key="InspectionReading2" TargetType="TextBlock" BasedOn="{StaticResource InspectionReading}">
+   <Style.Triggers>
+    <DataTrigger Binding="{Binding Tag, RelativeSource={RelativeSource AncestorType=DataGrid}}" Value="2">
+     <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+     <Setter Property="FontWeight" Value="SemiBold"/>
+    </DataTrigger>
+   </Style.Triggers>
+  </Style>
   <Style x:Key="PageTab" TargetType="RadioButton">
-   <Setter Property="Cursor" Value="Hand"/><Setter Property="Foreground" Value="{StaticResource Ink}"/>
-   <Setter Property="Template"><Setter.Value><ControlTemplate TargetType="RadioButton">
-    <Grid Background="Transparent"><Border x:Name="TabFrame" Padding="14,8,14,9"><ContentPresenter VerticalAlignment="Center"/></Border><Border x:Name="TabUnderline" Height="3" VerticalAlignment="Bottom" Margin="14,0" CornerRadius="2,2,0,0"/></Grid>
-    <ControlTemplate.Triggers><Trigger Property="IsMouseOver" Value="True"><Setter TargetName="TabFrame" Property="Background" Value="{StaticResource SurfaceSoft}"/></Trigger><Trigger Property="IsChecked" Value="True"><Setter TargetName="TabUnderline" Property="Background" Value="{StaticResource Accent}"/><Setter Property="Foreground" Value="{StaticResource Accent}"/><Setter Property="FontWeight" Value="SemiBold"/></Trigger></ControlTemplate.Triggers>
-   </ControlTemplate></Setter.Value></Setter>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="Foreground" Value="{StaticResource Muted}"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="RadioButton">
+      <Grid Background="Transparent">
+       <Border x:Name="TabFrame" Padding="14,9,14,10" CornerRadius="6,6,0,0"><ContentPresenter VerticalAlignment="Center"/></Border>
+       <Border x:Name="TabUnderline" Height="3" VerticalAlignment="Bottom" Margin="12,0" CornerRadius="2,2,0,0"/>
+      </Grid>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="TabFrame" Property="Background" Value="{StaticResource SurfaceSoft}"/>
+        <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+       </Trigger>
+       <Trigger Property="IsChecked" Value="True">
+        <Setter TargetName="TabUnderline" Property="Background" Value="{StaticResource Accent}"/>
+        <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+       </Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+  <Style x:Key="ToolbarDivider" TargetType="Border">
+   <Setter Property="Width" Value="1"/>
+   <Setter Property="Height" Value="18"/>
+   <Setter Property="Background" Value="{StaticResource Border}"/>
+   <Setter Property="VerticalAlignment" Value="Center"/>
+   <Setter Property="Margin" Value="2,0,8,0"/>
   </Style>
  </Window.Resources>
  <Grid Background="{StaticResource WorkbenchBackground}" Margin="12,8,12,0">
   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-  <Border Background="White" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" Margin="-12,-8,-12,7" Padding="12,4,6,0"><DockPanel>
-   <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-    <Button Content="打开文件夹" Click="OpenFolder" Background="{StaticResource AccentSoft}"/><Button Content="打开日志" Click="OpenFile"/>
-   </StackPanel>
-   <StackPanel Orientation="Horizontal">
-    <RadioButton x:Name="TrendNav" Style="{StaticResource PageTab}" GroupName="Page" Content="趋势与快照" FontSize="15" Checked="Navigate" VerticalAlignment="Center"/>
-    <RadioButton x:Name="GroupNav" Style="{StaticResource PageTab}" GroupName="Page" Content="按类分组" FontSize="15" Margin="3,0,0,0" Checked="Navigate" VerticalAlignment="Center"/>
-    <RadioButton x:Name="OverviewNav" Style="{StaticResource PageTab}" GroupName="Page" Content="日志总览" FontSize="15" Margin="7,0" Checked="Navigate" VerticalAlignment="Center"/>
-   </StackPanel>
-  </DockPanel></Border>
-  <StackPanel Grid.Row="1" Margin="2,0,2,7">
+
+  <!-- 顶部主导航栏 -->
+  <Border Background="White" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" Margin="-12,-8,-12,8" Padding="12,3,6,0">
    <DockPanel>
-   <Button x:Name="ConfigButton" DockPanel.Dock="Right" Content="配置 ▾" Click="OpenConfigMenu" VerticalAlignment="Top" Margin="0">
-    <Button.ContextMenu><ContextMenu><MenuItem Header="备份配置…" Click="BackupConfig"/><MenuItem Header="恢复配置…" Click="RestoreConfig"/></ContextMenu></Button.ContextMenu>
-   </Button>
-   <WrapPanel>
-    <TextBlock Text="数据源" VerticalAlignment="Center" Margin="0,0,5,0"/><ComboBox Style="{StaticResource WorkbenchSelect}" x:Name="SourcePicker" DisplayMemberPath="Caption" Width="158" SelectionChanged="SourceChanged" Margin="0,0,9,0"/>
-    <TextBlock Text="周期" VerticalAlignment="Center" Margin="0,0,5,0"/><ComboBox x:Name="PeriodInput" Width="64" IsEditable="True" ToolTip="自动或输入 1–1000 ms 后回车" KeyDown="PeriodKey" SelectionChanged="PeriodPreset"/>
-    <TextBlock x:Name="PeriodCaption" Width="78" VerticalAlignment="Center" Margin="5,0,6,0"/>
-    <Button x:Name="FullButton" Content="全范围" Click="FullRange"/><Button x:Name="TailButton" Content="末段 1 秒" Click="TailRange"/><Button x:Name="CsvButton" Content="图窗 CSV" Click="Export" Background="{StaticResource AccentSoft}"/>
-    <Button x:Name="TotalButton" Content="总 CSV ▾" Click="OpenTotalMenu"><Button.ContextMenu><ContextMenu><MenuItem Header="所选单段…" Click="ExportSegment"/><MenuItem Header="全部连续卷…" Click="ExportContinuous"/></ContextMenu></Button.ContextMenu></Button>
-   </WrapPanel></DockPanel>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,0,4">
+     <Button Click="OpenFolder" Style="{StaticResource PrimaryButton}" Height="30" Padding="12,0" AutomationProperties.Name="打开文件夹">
+      <StackPanel Orientation="Horizontal">
+       <Path Width="13" Height="11" Margin="0,0,6,0" VerticalAlignment="Center" Stretch="Uniform" Stroke="White" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 1,3 C 1,2.2 1.7,1.5 2.5,1.5 L 5.5,1.5 L 6.8,3 L 12.5,3 C 13.3,3 14,3.7 14,4.5 L 14,10.5 C 14,11.3 13.3,12 12.5,12 L 2.5,12 C 1.7,12 1,11.3 1,10.5 Z"/>
+       <TextBlock Text="打开文件夹" Foreground="White" VerticalAlignment="Center"/>
+      </StackPanel>
+     </Button>
+     <Button Click="OpenFile" Height="30" Padding="11,0" AutomationProperties.Name="打开日志">
+      <StackPanel Orientation="Horizontal">
+       <Path Width="11" Height="13" Margin="0,0,6,0" VerticalAlignment="Center" Stretch="Uniform" Stroke="{StaticResource Muted}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 2,1 L 7.5,1 L 11,4.5 L 11,12 C 11,12.6 10.6,13 10,13 L 2,13 C 1.4,13 1,12.6 1,12 L 1,2 C 1,1.4 1.4,1 2,1 Z M 7.5,1 L 7.5,4.5 L 11,4.5"/>
+       <TextBlock Text="打开日志" VerticalAlignment="Center"/>
+      </StackPanel>
+     </Button>
+    </StackPanel>
+    <StackPanel Orientation="Horizontal">
+     <RadioButton x:Name="TrendNav" Style="{StaticResource PageTab}" GroupName="Page" Content="趋势与快照" FontSize="14.5" Checked="Navigate" VerticalAlignment="Center"/>
+     <RadioButton x:Name="GroupNav" Style="{StaticResource PageTab}" GroupName="Page" Content="按类分组" FontSize="14.5" Margin="2,0,0,0" Checked="Navigate" VerticalAlignment="Center"/>
+     <RadioButton x:Name="OverviewNav" Style="{StaticResource PageTab}" GroupName="Page" Content="日志总览" FontSize="14.5" Margin="2,0,0,0" Checked="Navigate" VerticalAlignment="Center"/>
+    </StackPanel>
+   </DockPanel>
+  </Border>
+
+  <!-- 二级工具栏（按功能三分组） -->
+  <StackPanel Grid.Row="1" Margin="1,0,1,8">
+   <DockPanel>
+    <Button x:Name="ConfigButton" DockPanel.Dock="Right" Content="配置 ▾" Click="OpenConfigMenu" VerticalAlignment="Top" Height="28" Padding="10,0" Margin="0">
+     <Button.ContextMenu><ContextMenu><MenuItem Header="备份配置…" Click="BackupConfig"/><MenuItem Header="恢复配置…" Click="RestoreConfig"/></ContextMenu></Button.ContextMenu>
+    </Button>
+    <WrapPanel VerticalAlignment="Center">
+     <TextBlock Text="数据源" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12.5" Foreground="{StaticResource Muted}"/>
+     <ComboBox Style="{StaticResource WorkbenchSelect}" x:Name="SourcePicker" DisplayMemberPath="Caption" Width="206" SelectionChanged="SourceChanged" Margin="0,0,10,0"/>
+     <TextBlock Text="周期" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12.5" Foreground="{StaticResource Muted}"/>
+     <ComboBox Style="{StaticResource WorkbenchEditableSelect}" x:Name="PeriodInput" Width="66" IsEditable="True" ToolTip="自动或输入 1–1000 ms 后回车" KeyDown="PeriodKey" SelectionChanged="PeriodPreset" Margin="0,0,6,0"/>
+     <Border Background="White" BorderBrush="{StaticResource GridLine}" BorderThickness="1" CornerRadius="6" Height="28" Padding="8,0" Margin="0,0,8,0" VerticalAlignment="Center">
+      <TextBlock x:Name="PeriodCaption" MinWidth="66" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+     </Border>
+     <Border Style="{StaticResource ToolbarDivider}"/>
+     <Button x:Name="FullButton" Content="全范围" Height="28" Padding="10,0" Click="FullRange"/>
+     <Button x:Name="TailButton" Content="末段 1 秒" Height="28" Padding="10,0" Click="TailRange"/>
+     <Border Style="{StaticResource ToolbarDivider}"/>
+     <Button x:Name="CsvButton" Content="图窗 CSV" Style="{StaticResource SoftButton}" Height="28" Padding="11,0" Click="Export"/>
+     <Button x:Name="TotalButton" Content="总 CSV ▾" Height="28" Padding="10,0" Click="OpenTotalMenu"><Button.ContextMenu><ContextMenu><MenuItem Header="所选单段…" Click="ExportSegment"/><MenuItem Header="全部连续卷…" Click="ExportContinuous"/></ContextMenu></Button.ContextMenu></Button>
+    </WrapPanel>
+   </DockPanel>
   </StackPanel>
+
+  <!-- 分析工作区（趋势与快照 / 按类分组） -->
   <Grid x:Name="AnalysisPage" Grid.Row="2">
-   <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="363" MinWidth="315" MaxWidth="540"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*" MinWidth="360"/></Grid.ColumnDefinitions>
+   <Grid.ColumnDefinitions><ColumnDefinition x:Name="SidebarColumn" Width="368" MinWidth="315" MaxWidth="540"/><ColumnDefinition Width="8"/><ColumnDefinition Width="*" MinWidth="360"/></Grid.ColumnDefinitions>
+
+   <!-- 左栏：趋势与快照 -->
    <Grid x:Name="TrendPage">
-   <Border Background="White" CornerRadius="8" BorderThickness="1" BorderBrush="{StaticResource Border}" Padding="9">
-    <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition x:Name="DirectoryRow" Height="1*" MinHeight="125"/><RowDefinition x:Name="DirectoryGap" Height="12"/><RowDefinition x:Name="MonitorRow" Height="1.2*" MinHeight="113"/></Grid.RowDefinitions>
-     <DockPanel Margin="0,0,0,4">
-      <Button x:Name="DirectoryToggleButton" DockPanel.Dock="Right" Content="收起 ⌃" Click="ToggleDirectory" Padding="9,3" Margin="0"/>
-      <TextBlock Text="变量目录" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center"/>
-     </DockPanel>
-     <DockPanel x:Name="DirectoryBody" Grid.Row="1">
-      <StackPanel DockPanel.Dock="Top">
-       <Grid Margin="0,4">
-        <TextBox x:Name="SearchBox" Height="29" Padding="22,0,51,0" VerticalContentAlignment="Center" ToolTip="搜索名称、设备 ID 或原始槽号（Ctrl+F）" TextChanged="SearchChanged" AutomationProperties.Name="搜索变量"/>
-        <Path Data="M 7,4 A 3,3 0 1 1 1,4 A 3,3 0 1 1 7,4 M 6,6 L 9,9" Stroke="{StaticResource Muted}" StrokeThickness="1" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="7,0,0,0" IsHitTestVisible="False"/>
-        <TextBlock Text="搜索变量名、设备 ID 或槽号" Margin="24,0,53,0" VerticalAlignment="Center" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" IsHitTestVisible="False"><TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style></TextBlock>
-        <Border Margin="0,0,6,0" Padding="3,0" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="3" BorderThickness="1" BorderBrush="{StaticResource Border}" Background="{StaticResource SurfaceSoft}" IsHitTestVisible="False"><TextBlock x:Name="SearchShortcutHint" Text="Ctrl+F" FontFamily="Consolas" FontSize="10" Foreground="{StaticResource Muted}"/></Border>
+    <Border Style="{StaticResource WorkbenchCard}" Padding="10">
+     <Grid><Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition x:Name="DirectoryRow" Height="1*" MinHeight="125"/><RowDefinition x:Name="DirectoryGap" Height="12"/><RowDefinition x:Name="MonitorRow" Height="1.2*" MinHeight="113"/></Grid.RowDefinitions>
+      <DockPanel Margin="0,0,0,5">
+       <Button x:Name="DirectoryToggleButton" DockPanel.Dock="Right" Content="收起 ⌃" Click="ToggleDirectory" Padding="9,3" Margin="0" FontSize="12" Foreground="{StaticResource Muted}"/>
+       <TextBlock Text="变量目录" FontWeight="SemiBold" FontSize="14.5" VerticalAlignment="Center"/>
+      </DockPanel>
+      <DockPanel x:Name="DirectoryBody" Grid.Row="1">
+       <StackPanel DockPanel.Dock="Top">
+        <Grid Margin="0,3,0,5">
+         <TextBox x:Name="SearchBox" Height="29" Padding="24,0,50,0" VerticalContentAlignment="Center" ToolTip="搜索名称、设备 ID 或原始槽号（Ctrl+F）" TextChanged="SearchChanged" AutomationProperties.Name="搜索变量"/>
+         <Path Data="M 7,4 A 3.2,3.2 0 1 1 0.6,4 A 3.2,3.2 0 1 1 7,4 M 6.2,6.4 L 9.5,9.7" Stroke="{StaticResource Muted}" StrokeThickness="1.3" StrokeStartLineCap="Round" StrokeEndLineCap="Round" HorizontalAlignment="Left" VerticalAlignment="Center" Margin="8,0,0,0" IsHitTestVisible="False"/>
+         <TextBlock Text="搜索变量名、设备 ID 或槽号" Margin="26,0,53,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource Subtle}" TextTrimming="CharacterEllipsis" IsHitTestVisible="False">
+          <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=SearchBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+         </TextBlock>
+         <Border Margin="0,0,6,0" Padding="4,1" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="4" BorderThickness="1" BorderBrush="{StaticResource Border}" Background="{StaticResource SurfaceSoft}" IsHitTestVisible="False"><TextBlock x:Name="SearchShortcutHint" Text="Ctrl+F" FontFamily="Consolas" FontSize="10" Foreground="{StaticResource Muted}"/></Border>
+        </Grid>
+        <ComboBox Style="{StaticResource WorkbenchSelect}" x:Name="CategoryPicker" Margin="0,0,0,5" SelectionChanged="CategoryChanged" AutomationProperties.Name="变量分类"/>
+       </StackPanel>
+       <StackPanel DockPanel.Dock="Bottom" Margin="0,5,0,0">
+        <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,1,0,0" Padding="0,6,0,0">
+         <StackPanel>
+          <DockPanel><TextBlock Text="目标分图" DockPanel.Dock="Left" Margin="0,0,8,0" FontSize="12" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/><ComboBox Style="{StaticResource WorkbenchSelect}" x:Name="PanelPicker" DisplayMemberPath="Name" SelectionChanged="TargetChanged" AutomationProperties.Name="目标分图"/></DockPanel>
+          <WrapPanel Margin="0,5,0,0">
+           <Button x:Name="AddSelectedButton" Content="添加所选" Style="{StaticResource SoftButton}" Padding="10,4" FontSize="12" Click="AddVariables"/>
+           <Button x:Name="AddPageButton" Content="添加筛选结果" Padding="9,4" FontSize="12" Click="AddPage"/>
+           <Button x:Name="AddCategoryButton" Content="添加整类" Padding="9,4" FontSize="12" Margin="0" Click="AddCategory"/>
+          </WrapPanel>
+         </StackPanel>
+        </Border>
+       </StackPanel>
+       <ListBox x:Name="DirectoryList" ItemContainerStyle="{StaticResource DirectoryRowStyle}" SelectionMode="Extended" SelectionChanged="DirectorySelectionChanged" MouseDoubleClick="AddDouble" KeyDown="DirectoryKey" BorderThickness="0" Background="Transparent" AutomationProperties.Name="可添加变量">
+        <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Caption}" ToolTip="{Binding Signal.DisplayLabel}" TextTrimming="CharacterEllipsis" Padding="3,3" FontSize="12.5" FontFamily="Consolas, Microsoft YaHei UI"/></DataTemplate></ListBox.ItemTemplate>
+       </ListBox>
+      </DockPanel>
+      <GridSplitter x:Name="DirectorySplitter" Grid.Row="2" Style="{StaticResource HorizontalGripSplitter}" Height="10" HorizontalAlignment="Stretch" VerticalAlignment="Center" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" ToolTip="拖动调整两个变量列表高度"/>
+      <DockPanel Grid.Row="3">
+       <StackPanel DockPanel.Dock="Top">
+        <DockPanel Margin="0,0,0,6">
+         <StackPanel Orientation="Horizontal" DockPanel.Dock="Right">
+          <Button Content="新建图" Click="NewPanel" Padding="8,3" FontSize="12"/>
+          <Button Content="分图编辑 ▾" Click="OpenPanelMenu" Padding="8,3" FontSize="12" Margin="0"/>
+         </StackPanel>
+         <TextBlock Text="已添加变量" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="14.5"/>
+        </DockPanel>
+        <Border Background="{StaticResource SurfaceSoft}" CornerRadius="6" Margin="0,0,0,4" Padding="2,2">
+         <Grid>
+          <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="{StaticResource MonitorRulerWidth}"/><ColumnDefinition Width="{StaticResource MonitorRulerWidth}"/><ColumnDefinition Width="9"/></Grid.ColumnDefinitions>
+          <TextBlock Text="变量" Margin="6,2" VerticalAlignment="Center" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Muted}"/>
+          <RadioButton x:Name="Ruler1Selector" Grid.Column="1" Style="{StaticResource RulerOption}" GroupName="TrendRuler" Content="标尺1" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" Checked="SelectTrendRuler" Click="FocusTrendPlot" ToolTip="选中后用鼠标、左右键或跳变记录移动标尺1"/>
+          <RadioButton x:Name="Ruler2Selector" Grid.Column="2" Style="{StaticResource RulerOption}" GroupName="TrendRuler" Content="标尺2" FontSize="12" HorizontalAlignment="Right" VerticalAlignment="Center" Checked="SelectTrendRuler" Click="FocusTrendPlot" ToolTip="选中后用鼠标、左右键或跳变记录移动标尺2"/>
+         </Grid>
+        </Border>
+       </StackPanel>
+       <Grid ClipToBounds="True">
+        <ScrollViewer x:Name="MonitorScroll" AllowDrop="True" Background="Transparent" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled" PreviewKeyDown="MonitorKey"
+                      PreviewDragOver="MonitorDragOver" PreviewDrop="MonitorDrop" DragLeave="MonitorDragLeave">
+         <StackPanel x:Name="MonitorList" Background="Transparent"/>
+        </ScrollViewer>
+        <Canvas IsHitTestVisible="False" ClipToBounds="True">
+         <Border x:Name="MonitorInsertionLine" Height="4" Background="{StaticResource Accent}" CornerRadius="2" Visibility="Collapsed"/>
+        </Canvas>
        </Grid>
-       <ComboBox Style="{StaticResource WorkbenchSelect}" x:Name="CategoryPicker" Margin="0,0,0,4" SelectionChanged="CategoryChanged" AutomationProperties.Name="变量分类"/>
-      </StackPanel>
-      <StackPanel DockPanel.Dock="Bottom" Margin="0,4,0,0">
-       <DockPanel><TextBlock Text="目标分图" DockPanel.Dock="Left" Margin="0,0,6,0" VerticalAlignment="Center" Foreground="{StaticResource Muted}"/><ComboBox Style="{StaticResource WorkbenchSelect}" x:Name="PanelPicker" DisplayMemberPath="Name" SelectionChanged="TargetChanged" AutomationProperties.Name="目标分图"/></DockPanel>
-       <WrapPanel Margin="0,3,0,0"><Button x:Name="AddSelectedButton" Content="添加所选" Click="AddVariables" Background="{StaticResource AccentSoft}"/><Button x:Name="AddPageButton" Content="添加筛选结果" Click="AddPage"/><Button x:Name="AddCategoryButton" Content="添加整类" Click="AddCategory"/></WrapPanel>
-      </StackPanel>
-      <ListBox x:Name="DirectoryList" ItemContainerStyle="{StaticResource DirectoryRowStyle}" SelectionMode="Extended" SelectionChanged="DirectorySelectionChanged" MouseDoubleClick="AddDouble" KeyDown="DirectoryKey" BorderThickness="0" AutomationProperties.Name="可添加变量">
-       <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Caption}" ToolTip="{Binding Signal.DisplayLabel}" TextTrimming="CharacterEllipsis" Padding="3,3" FontFamily="Consolas, Microsoft YaHei UI"/></DataTemplate></ListBox.ItemTemplate>
-      </ListBox>
+      </DockPanel>
+     </Grid>
+    </Border>
+   </Grid>
+
+   <!-- 左栏：按类分组 -->
+   <Grid x:Name="GroupPage" Visibility="Collapsed">
+    <Border Style="{StaticResource WorkbenchCard}" Padding="10">
+     <DockPanel>
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,7">
+       <TextBlock DockPanel.Dock="Left" Text="类别" Width="44" FontSize="12.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+       <ComboBox Style="{StaticResource WorkbenchSelect}" x:Name="InspectionPicker" ToolTip="线体0/1 按日志记录区顺序编号，不是 PLC 线体编号" SelectionChanged="InspectionChanged" AutomationProperties.Name="查看类别"/>
+      </DockPanel>
+      <DockPanel x:Name="InspectionDeviceRow" DockPanel.Dock="Top" Margin="0,0,0,8" Visibility="Collapsed">
+       <TextBlock Text="设备" Width="44" FontSize="12.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+       <ComboBox Style="{StaticResource WorkbenchSelect}" x:Name="InspectionChartPicker" DisplayMemberPath="Name" SelectionChanged="InspectionChanged" AutomationProperties.Name="选择实际设备编号"/>
+      </DockPanel>
+      <DataGrid x:Name="InspectionList" Tag="1" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource GridLine}" Background="White" BorderThickness="0" RowHeight="29" SelectionMode="Single" ColumnHeaderStyle="{StaticResource JumpColumnHeader}" RowStyle="{StaticResource WorkbenchGridRow}" CellStyle="{StaticResource WorkbenchGridCell}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" EnableRowVirtualization="True" AutomationProperties.Name="当前变量与双标尺读数">
+       <DataGrid.Columns>
+        <DataGridTemplateColumn Width="*" IsReadOnly="True"><DataGridTemplateColumn.Header>
+         <local:GroupCheckBox x:Name="InspectionAll" Content="变量" IsChecked="{Binding AllShown, Mode=OneWay}" IsEnabled="False" Foreground="{StaticResource Muted}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" Margin="2,0" AutomationProperties.Name="显示或隐藏当前表全部变量" ToolTip="勾选或取消当前表全部变量"/>
+        </DataGridTemplateColumn.Header><DataGridTemplateColumn.CellTemplate><DataTemplate>
+         <DockPanel Margin="4,0,2,0" ToolTip="{Binding Description}">
+          <CheckBox VerticalAlignment="Center" IsChecked="{Binding Shown, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding Label}"/>
+          <Rectangle Width="9" Height="9" RadiusX="2.5" RadiusY="2.5" Fill="{Binding Color}" Margin="6,0,6,0" VerticalAlignment="Center">
+           <Rectangle.Style><Style TargetType="Rectangle"><Setter Property="Opacity" Value="0"/><Style.Triggers><DataTrigger Binding="{Binding Shown}" Value="True"><Setter Property="Opacity" Value="1"/></DataTrigger></Style.Triggers></Style></Rectangle.Style>
+          </Rectangle>
+          <TextBlock Text="{Binding Label}" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+         </DockPanel>
+        </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+        <DataGridTemplateColumn Width="54" IsReadOnly="True"><DataGridTemplateColumn.Header>
+         <TextBlock Text="状态" Foreground="{StaticResource Muted}" HorizontalAlignment="Center" ToolTip="留空表示当前数据源有非零样本"/>
+        </DataGridTemplateColumn.Header><DataGridTemplateColumn.CellTemplate><DataTemplate>
+         <Border CornerRadius="8" Background="{StaticResource SurfaceSoft}" BorderBrush="{StaticResource GridLine}" BorderThickness="1" Padding="5,1" HorizontalAlignment="Center" VerticalAlignment="Center" ToolTip="{Binding StateHint}">
+          <Border.Style><Style TargetType="Border"><Style.Triggers><DataTrigger Binding="{Binding StateCell}" Value=""><Setter Property="Visibility" Value="Collapsed"/></DataTrigger></Style.Triggers></Style></Border.Style>
+          <TextBlock Text="{Binding StateCell}" FontSize="10.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+         </Border>
+        </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+        <DataGridTemplateColumn Width="76" IsReadOnly="True"><DataGridTemplateColumn.Header><RadioButton x:Name="InspectionRuler1" Style="{StaticResource RulerOption}" GroupName="InspectionRulers" Content="标尺1" HorizontalAlignment="Right" Checked="SelectInspectionRuler" Click="FocusInspectionPlot"/></DataGridTemplateColumn.Header><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Value1}" ToolTip="{Binding Value1}" Style="{StaticResource InspectionReading1}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+        <DataGridTemplateColumn Width="76" IsReadOnly="True"><DataGridTemplateColumn.Header><RadioButton x:Name="InspectionRuler2" Style="{StaticResource RulerOption}" GroupName="InspectionRulers" Content="标尺2" HorizontalAlignment="Right" Checked="SelectInspectionRuler" Click="FocusInspectionPlot"/></DataGridTemplateColumn.Header><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Value2}" ToolTip="{Binding Value2}" Style="{StaticResource InspectionReading2}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+       </DataGrid.Columns>
+      </DataGrid>
      </DockPanel>
-     <GridSplitter x:Name="DirectorySplitter" Grid.Row="2" Height="7" HorizontalAlignment="Stretch" VerticalAlignment="Center" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Background="{StaticResource SurfaceSoft}" ToolTip="拖动调整两个变量列表高度"/>
-     <DockPanel Grid.Row="3">
-      <StackPanel DockPanel.Dock="Top">
-       <DockPanel Margin="0,0,0,6"><StackPanel Orientation="Horizontal" DockPanel.Dock="Right"><Button Content="新建图" Click="NewPanel" Padding="7,3"/><Button Content="分图编辑 ▾" Click="OpenPanelMenu" Padding="7,3" Margin="0"/></StackPanel><TextBlock Text="已添加变量" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="15"/></DockPanel>
-       <Grid Background="{StaticResource SurfaceSoft}" Margin="0,0,0,2">
-        <Grid.ColumnDefinitions><ColumnDefinition Width="*"/><ColumnDefinition Width="{StaticResource MonitorRulerWidth}"/><ColumnDefinition Width="{StaticResource MonitorRulerWidth}"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-        <TextBlock Text="变量" Margin="4,3" VerticalAlignment="Center" FontWeight="SemiBold"/>
-        <RadioButton x:Name="Ruler1Selector" Grid.Column="1" Style="{StaticResource RulerOption}" GroupName="TrendRuler" Content="标尺1" HorizontalAlignment="Center" VerticalAlignment="Center" Checked="SelectTrendRuler" Click="FocusTrendPlot" ToolTip="选中后用鼠标、左右键或跳变记录移动标尺1"/>
-        <RadioButton x:Name="Ruler2Selector" Grid.Column="2" Style="{StaticResource RulerOption}" GroupName="TrendRuler" Content="标尺2" HorizontalAlignment="Center" VerticalAlignment="Center" Checked="SelectTrendRuler" Click="FocusTrendPlot" ToolTip="选中后用鼠标、左右键或跳变记录移动标尺2"/>
-        <Border Grid.Column="3" Width="{x:Static SystemParameters.VerticalScrollBarWidth}"/>
+    </Border>
+   </Grid>
+
+   <GridSplitter Grid.Column="1" Style="{StaticResource VerticalGripSplitter}" Width="8" HorizontalAlignment="Stretch"/>
+
+   <!-- 右侧主工作区：趋势图卡片 + 信号跳变卡片 -->
+   <Grid Grid.Column="2" x:Name="PlotLayout">
+    <Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="120"/><ColumnDefinition x:Name="RightGap" Width="0"/><ColumnDefinition x:Name="RightPane" Width="0"/></Grid.ColumnDefinitions>
+    <Grid.RowDefinitions><RowDefinition Height="*" MinHeight="125"/><RowDefinition x:Name="BottomGap" Height="8"/><RowDefinition x:Name="BottomPane" Height="164" MinHeight="90"/></Grid.RowDefinitions>
+
+    <Border x:Name="ChartCard" Style="{StaticResource WorkbenchCard}" ClipToBounds="True">
+     <DockPanel>
+      <Border DockPanel.Dock="Top" Background="{StaticResource SurfaceSoft}" Padding="11,6" BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+       <DockPanel MinHeight="22">
+        <Button x:Name="ExpandEventsButton" DockPanel.Dock="Right" Content="展开跳变" Visibility="Collapsed" Click="ToggleEventsPane" Padding="9,3" FontSize="12" Margin="6,0,0,0"/>
+        <Grid>
+         <TextBlock x:Name="InspectionTime" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource AccentText}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Visibility="{Binding Visibility, ElementName=GroupPage}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+         <TextBlock Visibility="{Binding Visibility, ElementName=TrendPage}" x:Name="TimeCaption" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12.5" FontWeight="Medium" Foreground="{StaticResource AccentText}" Text="未载入采样" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+        </Grid>
+       </DockPanel>
+      </Border>
+      <Border DockPanel.Dock="Top" Background="White" Padding="11,6,6,2" BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1">
+       <Grid>
+        <local:CalendarRangePicker Visibility="{Binding Visibility, ElementName=GroupPage}" x:Name="InspectionCalendarRange"/>
+        <local:CalendarRangePicker Visibility="{Binding Visibility, ElementName=TrendPage}" x:Name="TrendCalendarRange"/>
        </Grid>
-      </StackPanel>
-      <Grid ClipToBounds="True">
-       <ScrollViewer x:Name="MonitorScroll" AllowDrop="True" Background="Transparent" VerticalScrollBarVisibility="Visible" HorizontalScrollBarVisibility="Disabled" PreviewKeyDown="MonitorKey"
-                     PreviewDragOver="MonitorDragOver" PreviewDrop="MonitorDrop" DragLeave="MonitorDragLeave">
-        <StackPanel x:Name="MonitorList" Background="Transparent"/>
-       </ScrollViewer>
-       <Canvas IsHitTestVisible="False" ClipToBounds="True">
-        <Border x:Name="MonitorInsertionLine" Height="4" Background="#00796B" CornerRadius="2" Visibility="Collapsed"/>
-       </Canvas>
+      </Border>
+      <Grid Background="White">
+       <Grid Visibility="{Binding Visibility, ElementName=GroupPage}">
+        <local:TrendPlot x:Name="InspectionPlot" Margin="6,4,6,4"/>
+        <TextBlock x:Name="InspectionEmpty" Text="未打开日志" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{StaticResource Subtle}" FontSize="13.5"/>
+       </Grid>
+       <Grid Visibility="{Binding Visibility, ElementName=TrendPage}">
+        <ScrollViewer x:Name="PlotScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="分组趋势">
+         <local:TrendPlot x:Name="Plot" Margin="6,4,6,4" PanelMoved="MovePlotPanel" PanelDragTick="ScrollWhilePlotDragging"/>
+        </ScrollViewer>
+        <TextBlock x:Name="EmptyHint" Text="未打开日志" TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{StaticResource Subtle}" FontSize="13.5"/>
+       </Grid>
       </Grid>
      </DockPanel>
-    </Grid>
-   </Border>
+    </Border>
+
+    <GridSplitter x:Name="BottomSplitter" Grid.Row="1" Style="{StaticResource HorizontalGripSplitter}" Height="8" HorizontalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"/>
+    <GridSplitter x:Name="RightSplitter" Grid.Column="1" Style="{StaticResource VerticalGripSplitter}" Width="8" HorizontalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Visibility="Collapsed"/>
+
+    <Border x:Name="EventsPane" Grid.Row="2" SizeChanged="EventPaneResized" Style="{StaticResource WorkbenchCard}" Padding="10,8">
+     <DockPanel>
+      <DockPanel x:Name="EventHeader" DockPanel.Dock="Top" Margin="0,0,0,6">
+       <TextBlock x:Name="EventTitle" DockPanel.Dock="Left" Text="信号跳变" FontWeight="SemiBold" FontSize="14.5" VerticalAlignment="Center" Margin="2,0,0,0"/>
+       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+        <Button x:Name="EventDockButton" Content="移到右侧" Padding="8,3" FontSize="12" Margin="0,0,4,0" Click="ToggleEventDock"/>
+        <Button x:Name="FindEventsButton" Content="查找跳变" Style="{StaticResource SoftButton}" Padding="8,3" FontSize="12" Margin="0,0,4,0" ToolTip="查找当前图窗内已显示的非 PDO 信号" Click="FindEvents"/>
+        <Button x:Name="EventsToggleButton" Content="收起跳变" Padding="8,3" FontSize="12" Margin="0" Click="ToggleEventsPane"/>
+       </StackPanel>
+      </DockPanel>
+      <DataGrid x:Name="EventList" MouseDoubleClick="JumpEvent" BorderThickness="0" AutoGenerateColumns="False"
+                IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False"
+                CanUserSortColumns="False" CanUserResizeRows="False" SelectionMode="Single" HeadersVisibility="Column"
+                GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource GridLine}" RowHeight="26" ColumnHeaderStyle="{StaticResource JumpColumnHeader}" RowStyle="{StaticResource WorkbenchGridRow}" CellStyle="{StaticResource WorkbenchGridCell}" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" Background="White">
+       <DataGrid.Columns>
+        <DataGridTemplateColumn x:Name="EventTimeColumn" Header="时间" Width="112"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Time}" Padding="4,0,4,0" VerticalAlignment="Center" Foreground="{StaticResource Ink}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+        <DataGridTemplateColumn x:Name="EventNameColumn" Header="信号" Width="220"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" Padding="4,0,4,0" VerticalAlignment="Center" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+        <DataGridTemplateColumn x:Name="EventValueColumn" Header="变化" Width="190"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Value}" ToolTip="{Binding Value}" Padding="4,0,4,0" VerticalAlignment="Center" Foreground="{StaticResource AccentText}" FontWeight="Medium" TextTrimming="CharacterEllipsis"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+       </DataGrid.Columns>
+      </DataGrid>
+     </DockPanel>
+    </Border>
    </Grid>
-   <Grid x:Name="GroupPage" Visibility="Collapsed">
-   <Border Background="White" CornerRadius="4" BorderThickness="1" BorderBrush="{StaticResource Border}" Padding="10">
+  </Grid>
+
+  <!-- 日志总览页（统一白底圆角卡片化） -->
+  <Grid x:Name="OverviewPage" Grid.Row="2" Visibility="Collapsed">
+   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="8"/><RowDefinition Height="*"/></Grid.RowDefinitions>
+   <Border Style="{StaticResource WorkbenchCard}" Padding="14,9" Margin="0,0,0,8">
+    <TextBlock x:Name="OverviewSummary" Text="未载入" FontSize="13" FontWeight="Medium" Foreground="{StaticResource Ink}"/>
+   </Border>
+   <Border Grid.Row="1" Style="{StaticResource WorkbenchCard}" Padding="10,8">
     <DockPanel>
-     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,7">
-      <TextBlock DockPanel.Dock="Left" Text="类别" Width="60" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
-      <ComboBox Style="{StaticResource WorkbenchSelect}" x:Name="InspectionPicker" ToolTip="线体0/1 按日志记录区顺序编号，不是 PLC 线体编号" SelectionChanged="InspectionChanged" AutomationProperties.Name="查看类别"/>
-     </DockPanel>
-     <DockPanel x:Name="InspectionDeviceRow" DockPanel.Dock="Top" Margin="0,0,0,10" Visibility="Collapsed">
-      <TextBlock Text="设备" Width="60" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
-      <ComboBox Style="{StaticResource WorkbenchSelect}" x:Name="InspectionChartPicker" DisplayMemberPath="Name" SelectionChanged="InspectionChanged" AutomationProperties.Name="选择实际设备编号"/>
-     </DockPanel>
-     <DataGrid x:Name="InspectionList" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource SurfaceSoft}" Background="White" BorderThickness="0" RowHeight="28" SelectionMode="Single" ColumnHeaderStyle="{StaticResource JumpColumnHeader}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" EnableRowVirtualization="True" AutomationProperties.Name="当前变量与双标尺读数">
+     <TextBlock DockPanel.Dock="Top" Text="日志片段" FontWeight="SemiBold" FontSize="14.5" Margin="2,0,0,6"/>
+     <DataGrid x:Name="Segments" IsReadOnly="True" AutoGenerateColumns="False" SelectionMode="Single" MouseDoubleClick="OpenSegment" BorderThickness="0" Background="White" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource GridLine}" RowHeight="28" ColumnHeaderStyle="{StaticResource JumpColumnHeader}" RowStyle="{StaticResource WorkbenchGridRow}" CellStyle="{StaticResource WorkbenchGridCell}" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12.5" CanUserResizeRows="False">
       <DataGrid.Columns>
-       <DataGridTemplateColumn Width="*" IsReadOnly="True"><DataGridTemplateColumn.Header>
-        <local:GroupCheckBox x:Name="InspectionAll" Content="变量" IsChecked="{Binding AllShown, Mode=OneWay}" IsEnabled="False" VerticalAlignment="Center" Margin="2,0" AutomationProperties.Name="显示或隐藏当前表全部变量" ToolTip="勾选或取消当前表全部变量"/>
-       </DataGridTemplateColumn.Header><DataGridTemplateColumn.CellTemplate><DataTemplate>
-        <DockPanel Margin="4,0,2,0" ToolTip="{Binding Description}">
-         <CheckBox VerticalAlignment="Center" IsChecked="{Binding Shown, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding Label}"/>
-         <Rectangle Width="7" Height="7" RadiusX="2" RadiusY="2" Fill="{Binding Color}" Margin="5,0,5,0" VerticalAlignment="Center">
-          <Rectangle.Style><Style TargetType="Rectangle"><Setter Property="Opacity" Value="0"/><Style.Triggers><DataTrigger Binding="{Binding Shown}" Value="True"><Setter Property="Opacity" Value="1"/></DataTrigger></Style.Triggers></Style></Rectangle.Style>
-         </Rectangle>
-         <TextBlock Text="{Binding Label}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-        </DockPanel>
-       </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-       <DataGridTemplateColumn Width="54" IsReadOnly="True"><DataGridTemplateColumn.Header>
-        <TextBlock Text="状态" ToolTip="留空表示当前数据源有非零样本"/>
-       </DataGridTemplateColumn.Header><DataGridTemplateColumn.CellTemplate><DataTemplate>
-        <TextBlock Text="{Binding StateCell}" ToolTip="{Binding StateHint}" Margin="7,0,0,0" FontSize="11" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
-       </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-       <DataGridTemplateColumn Width="76" IsReadOnly="True"><DataGridTemplateColumn.Header><RadioButton x:Name="InspectionRuler1" Style="{StaticResource RulerOption}" GroupName="InspectionRulers" Content="标尺1" Checked="SelectInspectionRuler" Click="FocusInspectionPlot"/></DataGridTemplateColumn.Header><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Value1}" ToolTip="{Binding Value1}" Style="{StaticResource InspectionReading}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-       <DataGridTemplateColumn Width="76" IsReadOnly="True"><DataGridTemplateColumn.Header><RadioButton x:Name="InspectionRuler2" Style="{StaticResource RulerOption}" GroupName="InspectionRulers" Content="标尺2" Checked="SelectInspectionRuler" Click="FocusInspectionPlot"/></DataGridTemplateColumn.Header><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Value2}" ToolTip="{Binding Value2}" Style="{StaticResource InspectionReading}"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+       <DataGridTextColumn Header="文件" Width="118" Binding="{Binding Name}"/>
+       <DataGridTextColumn Header="类型" Width="96" Binding="{Binding Kind}"/>
+       <DataGridTextColumn Header="物理行" Width="108" Binding="{Binding Rows}"/>
+       <DataGridTextColumn Header="样本数" Width="96" Binding="{Binding Count}"/>
+       <DataGridTextColumn Header="PLC 开始时间" Width="178" Binding="{Binding First}"/>
+       <DataGridTextColumn Header="PLC 结束时间" Width="178" Binding="{Binding Last}"/>
+       <DataGridTextColumn Header="nSeq" Width="176" Binding="{Binding Sequences}"/>
+       <DataGridTextColumn Header="连续段" Width="*" Binding="{Binding Group}"/>
       </DataGrid.Columns>
      </DataGrid>
     </DockPanel>
    </Border>
-   </Grid>
-   <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent"/>
-   <Grid Grid.Column="2" x:Name="PlotLayout">
-     <Grid.ColumnDefinitions><ColumnDefinition Width="*" MinWidth="120"/><ColumnDefinition x:Name="RightGap" Width="0"/><ColumnDefinition x:Name="RightPane" Width="0"/></Grid.ColumnDefinitions>
-     <Grid.RowDefinitions><RowDefinition Height="*" MinHeight="125"/><RowDefinition x:Name="BottomGap" Height="8"/><RowDefinition x:Name="BottomPane" Height="164" MinHeight="90"/></Grid.RowDefinitions>
-     <Border x:Name="ChartCard" Background="White" CornerRadius="4" BorderThickness="1" BorderBrush="{StaticResource Border}" ClipToBounds="True">
-      <DockPanel>
-       <Border DockPanel.Dock="Top" Padding="10,5" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1">
-        <DockPanel MinHeight="22">
-     <Button x:Name="ExpandEventsButton" DockPanel.Dock="Right" Content="展开跳变" Visibility="Collapsed" Click="ToggleEventsPane" Padding="8,3"/>
-     <Grid><TextBlock x:Name="InspectionTime" FontFamily="Consolas, Microsoft YaHei UI" Foreground="{StaticResource Accent}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" Visibility="{Binding Visibility, ElementName=GroupPage}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-     <TextBlock Visibility="{Binding Visibility, ElementName=TrendPage}" x:Name="TimeCaption" FontFamily="Consolas, Microsoft YaHei UI" Foreground="{StaticResource Accent}" Text="未载入采样" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/></Grid>
-        </DockPanel>
-       </Border>
-       <Border DockPanel.Dock="Top" Padding="10,5,5,1" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1">
-        <Grid>
-         <local:CalendarRangePicker Visibility="{Binding Visibility, ElementName=GroupPage}" x:Name="InspectionCalendarRange"/>
-         <local:CalendarRangePicker Visibility="{Binding Visibility, ElementName=TrendPage}" x:Name="TrendCalendarRange"/>
-        </Grid>
-       </Border>
-      <Grid><Grid Visibility="{Binding Visibility, ElementName=GroupPage}"><local:TrendPlot x:Name="InspectionPlot" Margin="5"/><TextBlock x:Name="InspectionEmpty" Text="未打开日志" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{StaticResource Muted}"/></Grid><Grid Visibility="{Binding Visibility, ElementName=TrendPage}"><ScrollViewer x:Name="PlotScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" AutomationProperties.Name="分组趋势"><local:TrendPlot x:Name="Plot" Margin="5" PanelMoved="MovePlotPanel" PanelDragTick="ScrollWhilePlotDragging"/></ScrollViewer><TextBlock x:Name="EmptyHint" Text="未打开日志" TextAlignment="Center" TextWrapping="Wrap" HorizontalAlignment="Center" VerticalAlignment="Center" IsHitTestVisible="False" Foreground="{StaticResource Muted}"/></Grid></Grid>
-      </DockPanel>
-     </Border>
-     <GridSplitter x:Name="BottomSplitter" Grid.Row="1" Height="8" HorizontalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" Background="Transparent"/>
-     <GridSplitter x:Name="RightSplitter" Grid.Column="1" Width="8" HorizontalAlignment="Stretch" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext" Visibility="Collapsed" Background="Transparent"/>
-     <Border x:Name="EventsPane" Grid.Row="2" SizeChanged="EventPaneResized" Background="White" CornerRadius="8" BorderThickness="1" BorderBrush="{StaticResource Border}" Padding="6">
-      <DockPanel>
-       <DockPanel x:Name="EventHeader" DockPanel.Dock="Top" Margin="0,0,0,4">
-        <TextBlock x:Name="EventTitle" DockPanel.Dock="Left" Text="信号跳变" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" Margin="2,0,0,4"/>
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-        <Button x:Name="EventDockButton" Content="移到右侧" Padding="6,3" Margin="0,0,3,0" Click="ToggleEventDock"/>
-        <Button x:Name="FindEventsButton" Content="查找跳变" Background="{StaticResource AccentSoft}" Padding="6,3" Margin="0,0,3,0" ToolTip="查找当前图窗内已显示的非 PDO 信号" Click="FindEvents"/>
-        <Button x:Name="EventsToggleButton" Content="收起跳变" Padding="6,3" Margin="0" Click="ToggleEventsPane"/>
-        </StackPanel>
-       </DockPanel>
-       <DataGrid x:Name="EventList" MouseDoubleClick="JumpEvent" BorderThickness="0" AutoGenerateColumns="False"
-                 IsReadOnly="True" CanUserAddRows="False" CanUserDeleteRows="False" CanUserReorderColumns="False"
-                 CanUserSortColumns="False" CanUserResizeRows="False" SelectionMode="Single" HeadersVisibility="Column"
-                 GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource SurfaceSoft}" RowHeight="25" ColumnHeaderStyle="{StaticResource JumpColumnHeader}" FontFamily="Consolas, Microsoft YaHei UI" Background="White">
-        <DataGrid.Columns>
-         <DataGridTextColumn x:Name="EventTimeColumn" Header="时间" Width="110" Binding="{Binding Time}"/>
-         <DataGridTemplateColumn x:Name="EventNameColumn" Header="信号" Width="220"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-         <DataGridTemplateColumn x:Name="EventValueColumn" Header="变化" Width="190"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Value}" ToolTip="{Binding Value}" TextWrapping="Wrap"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
-        </DataGrid.Columns>
-       </DataGrid>
-      </DockPanel>
-     </Border>
-   </Grid>
+   <GridSplitter Grid.Row="2" Style="{StaticResource HorizontalGripSplitter}" Height="8" HorizontalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext"/>
+   <Border Grid.Row="3" Style="{StaticResource WorkbenchCard}" Padding="10,8">
+    <DockPanel>
+     <TextBlock DockPanel.Dock="Top" Text="文件与时间轴诊断" ToolTip="缺样本不等于 PLC 停机" Margin="2,0,0,6" FontWeight="SemiBold" FontSize="14.5"/>
+     <DataGrid x:Name="Diagnostics" IsReadOnly="True" AutoGenerateColumns="False" BorderThickness="0" Background="White" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource GridLine}" RowHeight="28" ColumnHeaderStyle="{StaticResource JumpColumnHeader}" RowStyle="{StaticResource WorkbenchGridRow}" CellStyle="{StaticResource WorkbenchGridCell}" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12.5" CanUserResizeRows="False">
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="类型" Width="128" Binding="{Binding Code}"/>
+       <DataGridTextColumn Header="文件" Width="118" Binding="{Binding File}"/>
+       <DataGridTextColumn Header="起始行" Width="86" Binding="{Binding First}"/>
+       <DataGridTextColumn Header="结束行" Width="86" Binding="{Binding Last}"/>
+       <DataGridTextColumn Header="详情" Binding="{Binding Detail}" Width="*"/>
+      </DataGrid.Columns>
+     </DataGrid>
+    </DockPanel>
+   </Border>
   </Grid>
-  <Grid x:Name="OverviewPage" Grid.Row="2" Visibility="Collapsed" Margin="1,0">
-   <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="2*"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-   <TextBlock x:Name="OverviewSummary" Text="未载入" Margin="3,4"/>
-   <DataGrid Grid.Row="1" x:Name="Segments" IsReadOnly="True" AutoGenerateColumns="False" SelectionMode="Single" MouseDoubleClick="OpenSegment">
-    <DataGrid.Columns><DataGridTextColumn Header="文件" Binding="{Binding Name}"/><DataGridTextColumn Header="类型" Binding="{Binding Kind}"/><DataGridTextColumn Header="物理行" Binding="{Binding Rows}"/><DataGridTextColumn Header="样本数" Binding="{Binding Count}"/><DataGridTextColumn Header="PLC 开始时间" Binding="{Binding First}"/><DataGridTextColumn Header="PLC 结束时间" Binding="{Binding Last}"/><DataGridTextColumn Header="nSeq" Binding="{Binding Sequences}"/><DataGridTextColumn Header="连续段" Binding="{Binding Group}"/></DataGrid.Columns>
-   </DataGrid>
-   <TextBlock Grid.Row="2" Text="文件与时间轴诊断" ToolTip="缺样本不等于 PLC 停机" Margin="3,8,3,4" FontWeight="SemiBold"/>
-   <DataGrid Grid.Row="3" x:Name="Diagnostics" IsReadOnly="True" AutoGenerateColumns="False">
-    <DataGrid.Columns><DataGridTextColumn Header="类型" Binding="{Binding Code}"/><DataGridTextColumn Header="文件" Binding="{Binding File}"/><DataGridTextColumn Header="起始行" Binding="{Binding First}"/><DataGridTextColumn Header="结束行" Binding="{Binding Last}"/><DataGridTextColumn Header="详情" Binding="{Binding Detail}" Width="*"/></DataGrid.Columns>
-   </DataGrid>
-  </Grid>
-  <DockPanel Grid.Row="3" Margin="4,5,3,6">
-   <Ellipse Width="6" Height="6" Fill="{StaticResource Accent}" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,6,0"/>
-   <TextBlock x:Name="PathHint" DockPanel.Dock="Right" MaxWidth="260" Visibility="Collapsed" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" Margin="10,0,0,0"/>
-   <TextBlock x:Name="Status" Text="未载入" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis"/>
+
+  <!-- 底部状态栏 -->
+  <DockPanel Grid.Row="3" Margin="4,6,4,7">
+   <Ellipse Width="7" Height="7" Fill="{StaticResource Accent}" DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,7,0"/>
+   <TextBlock x:Name="PathHint" DockPanel.Dock="Right" MaxWidth="340" Visibility="Collapsed" FontFamily="Consolas, Microsoft YaHei UI" FontSize="11.5" Foreground="{StaticResource Subtle}" TextTrimming="CharacterEllipsis" Margin="12,0,0,0" VerticalAlignment="Center"/>
+   <TextBlock x:Name="Status" Text="未载入" FontSize="12" Foreground="{StaticResource Muted}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
   </DockPanel>
  </Grid>
 </Window>
-
-
-
-

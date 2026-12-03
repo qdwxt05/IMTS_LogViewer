@@ -9,15 +9,15 @@ internal sealed class WorkbenchDialog : Window {
     readonly StackPanel body=new();
     readonly Button accept;
     public WorkbenchDialog(Window owner,string title,string action,bool defaultAccept=true){
-        Owner=owner;Title=title;Width=360;SizeToContent=SizeToContent.Height;
+        Owner=owner;Title=title;Width=368;SizeToContent=SizeToContent.Height;
         ResizeMode=ResizeMode.NoResize;WindowStartupLocation=WindowStartupLocation.CenterOwner;ShowInTaskbar=false;
         FontFamily=owner.FontFamily;FontSize=owner.FontSize;Background=(Brush)FindResource("WorkbenchBackground");
         var layout=new StackPanel{Margin=new(16)};
-        layout.Children.Add(new Border{Background=Brushes.White,BorderBrush=(Brush)FindResource("Border"),BorderThickness=new(1),CornerRadius=new(6),Padding=new(12),Child=body});
+        layout.Children.Add(new Border{Background=Brushes.White,BorderBrush=(Brush)FindResource("Border"),BorderThickness=new(1),CornerRadius=new(8),Padding=new(14),Child=body});
         var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right,Margin=new(0,12,0,0)};
-        accept=new Button{Content=action,IsDefault=defaultAccept,Background=(Brush)FindResource("AccentSoft")};
+        accept=new Button{Content=action,IsDefault=defaultAccept,Style=(Style)FindResource(defaultAccept?"PrimaryButton":"SoftButton"),Padding=new(14,6,14,6)};
         accept.Click+=(_,_)=>DialogResult=true;
-        buttons.Children.Add(accept);buttons.Children.Add(new Button{Content="取消",IsCancel=true,IsDefault=!defaultAccept,Margin=new(0)});
+        buttons.Children.Add(accept);buttons.Children.Add(new Button{Content="取消",IsCancel=true,IsDefault=!defaultAccept,Padding=new(14,6,14,6),Margin=new(0)});
         layout.Children.Add(buttons);Content=layout;
     }
     public static bool Confirm(Window owner,string title,string message,string action){
@@ -27,13 +27,13 @@ internal sealed class WorkbenchDialog : Window {
     }
     public static string? Edit(Window owner,string title,string value,bool color=false){
         var dialog=new WorkbenchDialog(owner,title,"确定");
-        dialog.body.Children.Add(new TextBlock{Text=color?"选择颜色，或输入 #RRGGBB":"分图名称",Margin=new(0,0,0,6)});
-        var input=new TextBox{Text=value,MaxLength=color?7:80,Padding=new(5,3,5,3)};
+        dialog.body.Children.Add(new TextBlock{Text=color?"选择颜色，或输入 #RRGGBB":"分图名称",Foreground=(Brush)dialog.FindResource("Muted"),Margin=new(0,0,0,6)});
+        var input=new TextBox{Text=value,MaxLength=color?7:80,Height=30,Padding=new(8,0,8,0)};
         dialog.body.Children.Add(input);
         if(color){
-            var palette=new UniformGrid{Columns=8,Margin=new(0,8,0,0)};
+            var palette=new UniformGrid{Columns=8,Margin=new(0,10,0,0)};
             foreach(var hex in new[]{"#0565BE","#B54708","#008267","#9B30AE","#C32A49","#007A94","#69550E","#4149C1","#AC376A","#186639","#263752","#917114","#5C2380","#426B00","#AD472D","#22547B"}){
-                var swatch=new Button{Background=(Brush)new BrushConverter().ConvertFromString(hex)!,Height=24,ToolTip=hex,Margin=new(2),Padding=new(0)};
+                var swatch=new Button{Background=(Brush)new BrushConverter().ConvertFromString(hex)!,Height=24,ToolTip=hex,Margin=new(2.5),Padding=new(0),BorderThickness=new(0)};
                 System.Windows.Automation.AutomationProperties.SetName(swatch,hex);swatch.Click+=(_,_)=>input.Text=hex;palette.Children.Add(swatch);
             }
             dialog.body.Children.Add(palette);

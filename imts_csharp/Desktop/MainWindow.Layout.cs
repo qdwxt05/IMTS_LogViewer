@@ -104,10 +104,10 @@ public partial class MainWindow {
     void SizeEventColumns(){
         if(EventTimeColumn is null||EventsPane is null)return;
         bool right=eventsRight;
-        var width=right?Math.Max(126,EventsPane.ActualWidth-32):0;
-        EventTimeColumn.Width=right?Math.Min(102,width*.35):118;
-        EventNameColumn.Width=right?new(Math.Min(155,width*.32)):new(1,DataGridLengthUnitType.Star);
-        EventValueColumn.Width=right?Math.Max(42,width-EventTimeColumn.Width.Value-EventNameColumn.Width.Value):200;
+        var width=right?Math.Max(160,EventsPane.ActualWidth-32):0;
+        EventTimeColumn.Width=right?Math.Min(96,Math.Max(90,width*.36)):114;
+        EventNameColumn.Width=right?new(Math.Max(60,Math.Min(142,width*.33))):new(1,DataGridLengthUnitType.Star);
+        EventValueColumn.Width=right?Math.Max(62,width-EventTimeColumn.Width.Value-EventNameColumn.Width.Value):200;
     }
     double FitRightPane(double size)=>Math.Clamp(size,226,PlotLayout.ActualWidth>0?Math.Max(226,PlotLayout.ActualWidth-352):Math.Max(226,Width-720));
     void ScrollWhilePlotDragging(){

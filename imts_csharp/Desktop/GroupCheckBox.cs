@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Controls;
 namespace Imts.Desktop;
 
@@ -6,4 +7,11 @@ namespace Imts.Desktop;
 public sealed class GroupCheckBox : CheckBox {
     public Action? ToggleMembers { get; set; }
     protected override void OnToggle() => ToggleMembers?.Invoke();
+}
+
+public static class MonitorPanelStyle {
+    public static readonly DependencyProperty IsTargetProperty =
+        DependencyProperty.RegisterAttached("IsTarget", typeof(bool), typeof(MonitorPanelStyle), new PropertyMetadata(false));
+    public static bool GetIsTarget(DependencyObject obj) => (bool)obj.GetValue(IsTargetProperty);
+    public static void SetIsTarget(DependencyObject obj, bool value) => obj.SetValue(IsTargetProperty, value);
 }

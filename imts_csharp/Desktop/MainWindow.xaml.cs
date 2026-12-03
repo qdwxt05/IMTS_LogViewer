@@ -25,7 +25,9 @@ public partial class MainWindow:Window {
     readonly Dictionary<MonitorPanel,bool> expanded=[];
     record SourceOption(string? File,string Caption,int? PieceId=null,string? Segment=null);
     record DirectoryItem(Signal Signal,string Caption);
+    readonly Dictionary<MonitorPanel,(TextBlock Title,TextBlock Count)> panelHeaders=[];
     readonly Dictionary<MonitorItem,(TextBlock First,TextBlock Second)> valueCells=[];
+    (DataView? View,double Cursor,double Passive,int Active,int Cells) detailCache;
     readonly Dictionary<MonitorPanel,ListBox> memberLists=[];
     readonly Dictionary<MonitorPanel,GroupCheckBox> groupChecks=[];
     record Change(string Time,string Name,string Value,long X);
@@ -134,7 +136,23 @@ public partial class MainWindow:Window {
     void CategoryChanged(object s,SelectionChangedEventArgs e){if(!settingCategories)FilterDirectory();}
     void TargetChanged(object s,SelectionChangedEventArgs e){
         if(mutating)return;
-        FilterDirectory();SaveConfiguration();
+        UpdateTargetHighlight();FilterDirectory();SaveConfiguration();
+    }
+    void UpdateTargetHighlight(){
+        var target=Target;
+        var accentText=(Brush)FindResource("AccentText");
+        var ink=(Brush)FindResource("Ink");
+        var subtle=(Brush)FindResource("Subtle");
+        foreach(var exp in MonitorList.Children.OfType<Expander>()){
+            if(exp.Tag is not MonitorPanel panel)continue;
+            bool isTarget=ReferenceEquals(panel,target);
+            MonitorPanelStyle.SetIsTarget(exp,isTarget);
+            if(panelHeaders.TryGetValue(panel,out var header)){
+                header.Title.Foreground=isTarget?accentText:ink;
+                header.Count.Text=isTarget?$"目标 · {panel.Items.Count}":panel.Items.Count.ToString(CultureInfo.InvariantCulture);
+                header.Count.Foreground=isTarget?accentText:subtle;
+            }
+        }
     }
     void FilterDirectory(){
         if(DirectoryList is null||SearchBox is null||CategoryPicker is null)return;
@@ -191,37 +209,53 @@ public partial class MainWindow:Window {
     static Signal? LegacyChannel(string key,IEnumerable<Signal> observed)=>SignalDirectory.Resolve(key) is {} signal&&
         (signal.Slots is null||signal.SlotHint.Length>0||observed.Any(s=>s.SlotHint.Length>0&&s.Category==signal.Category&&s.DisplayName==signal.DisplayName))?signal:null;
     void RebuildMonitor(){
-        MonitorList.Children.Clear();valueCells.Clear();memberLists.Clear();groupChecks.Clear();var available=directory.ToDictionary(d=>d.Key);
+        detailCache=default;
+        MonitorList.Children.Clear();valueCells.Clear();memberLists.Clear();groupChecks.Clear();panelHeaders.Clear();var available=directory.ToDictionary(d=>d.Key);
+        var expStyle=(Style)FindResource("MonitorExpander");
+        var rowStyle=(Style)FindResource("MonitorItemRowStyle");
+        var swatchStyle=(Style)FindResource("SwatchButton");
+        var accentText=(Brush)FindResource("AccentText");
+        var ink=(Brush)FindResource("Ink");
+        var muted=(Brush)FindResource("Muted");
+        var subtle=(Brush)FindResource("Subtle");
+        var rulerWidth=((GridLength)FindResource("MonitorRulerWidth")).Value;
         foreach(var panel in panels){
-            var top=new DockPanel{Background=(Brush)FindResource("SurfaceSoft"),MinHeight=23};var check=new GroupCheckBox{IsChecked=panel.AllShown,Margin=new(1,0,8,0),ToolTip="切换整图所有曲线",ToggleMembers=()=>panel.SetAll(panel.AllShown!=true)};
+            bool isTarget=ReferenceEquals(panel,Target);
+            var top=new DockPanel{Background=Brushes.Transparent,MinHeight=22};
+            var check=new GroupCheckBox{IsChecked=panel.AllShown,Margin=new(1,0,7,0),ToolTip="切换整图所有曲线",ToggleMembers=()=>panel.SetAll(panel.AllShown!=true)};
             groupChecks.Add(panel,check);AutomationPropertiesSet(check,panel.Name+" · 全部曲线");DockPanel.SetDock(check,Dock.Left);top.Children.Add(check);
-            var title=new TextBlock{Text=panel.Name,FontWeight=FontWeights.SemiBold,ToolTip="单击选择分图；拖动排序；双击改名",Cursor=Cursors.SizeAll};
+            var count=new TextBlock{Text=isTarget?$"目标 · {panel.Items.Count}":panel.Items.Count.ToString(CultureInfo.InvariantCulture),FontSize=11,Foreground=isTarget?accentText:subtle,VerticalAlignment=VerticalAlignment.Center,Margin=new(6,0,2,0)};
+            DockPanel.SetDock(count,Dock.Right);top.Children.Add(count);
+            var title=new TextBlock{Text=panel.Name,FontSize=12.5,FontWeight=FontWeights.SemiBold,Foreground=isTarget?accentText:ink,VerticalAlignment=VerticalAlignment.Center,TextTrimming=TextTrimming.CharacterEllipsis,ToolTip="单击选择分图；拖动排序；双击改名",Cursor=Cursors.SizeAll};
             title.PreviewMouseLeftButtonDown+=(_,e)=>{PanelPicker.SelectedItem=panel;if(e.ClickCount==2){monitorDragCandidate=null;RenamePanel(panel);}else ArmMonitorDrag(panel,null,e);e.Handled=true;};
             top.Children.Add(title);
-            var children=new ListBox{Template=(ControlTemplate)FindResource("MonitorMemberTemplate"),SelectionMode=SelectionMode.Extended,Margin=new(12,2,0,0),BorderThickness=new(0),Padding=new(0)};
+            panelHeaders.Add(panel,(title,count));
+            var children=new ListBox{Template=(ControlTemplate)FindResource("MonitorMemberTemplate"),SelectionMode=SelectionMode.Extended,Margin=new(8,2,0,0),BorderThickness=new(0),Padding=new(0),Background=Brushes.Transparent};
             ScrollViewer.SetVerticalScrollBarVisibility(children,ScrollBarVisibility.Disabled);ScrollViewer.SetHorizontalScrollBarVisibility(children,ScrollBarVisibility.Disabled);
             memberLists.Add(panel,children);
             children.GotKeyboardFocus+=(_,_)=>{if(Target!=panel)PanelPicker.SelectedItem=panel;};
-            var expansion=new Expander{HorizontalContentAlignment=HorizontalAlignment.Stretch,Header=top,Content=panel.Items.Count==0?new TextBlock{Text="尚未添加变量",Opacity=.64,Margin=new(14,4,0,4)}:children,IsExpanded=expanded.GetValueOrDefault(panel,true),Margin=new(0,2,0,3),Tag=panel};MonitorList.Children.Add(expansion);
+            var expansion=new Expander{Style=expStyle,HorizontalContentAlignment=HorizontalAlignment.Stretch,Header=top,Content=panel.Items.Count==0?new TextBlock{Text="尚未添加变量",Foreground=subtle,FontSize=12,Margin=new(18,5,0,5)}:children,IsExpanded=expanded.GetValueOrDefault(panel,true),Margin=new(0,1,0,4),Tag=panel};
+            MonitorPanelStyle.SetIsTarget(expansion,isTarget);
+            MonitorList.Children.Add(expansion);
             expansion.Expanded+=(_,_)=>{if(!temporarilyFolding){expanded[panel]=true;SaveConfiguration();}};expansion.Collapsed+=(_,_)=>{if(!temporarilyFolding){expanded[panel]=false;SaveConfiguration();}};
             foreach(var item in panel.Items){
                 bool has=available.TryGetValue(item.Signal.Key,out var active)||LegacyChannel(item.Signal.Key,available.Values) is not null;
                 string label=(active??item.Signal).DisplayLabel;
-                var row=new DockPanel{LastChildFill=true};
+                var row=new DockPanel{LastChildFill=true,MinHeight=24};
                 TextBlock AddValueCell(){
-                    var value=new TextBlock{Text="—",Width=((GridLength)FindResource("MonitorRulerWidth")).Value,Padding=new(4,0,4,0),TextAlignment=TextAlignment.Right,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center,FontFamily=new("Consolas"),Foreground=(Brush)FindResource("Muted")};
+                    var value=new TextBlock{Text="—",Width=rulerWidth,Padding=new(4,0,6,0),TextAlignment=TextAlignment.Right,TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center,FontFamily=new("Consolas"),FontSize=12,Foreground=muted};
                     value.SetBinding(FrameworkElement.ToolTipProperty,new System.Windows.Data.Binding(nameof(TextBlock.Text)){Source=value});
                     DockPanel.SetDock(value,Dock.Right);row.Children.Add(value);return value;
                 }
                 var second=AddValueCell();var first=AddValueCell();valueCells.Add(item,(first,second));
-                var color=new Button{Width=12,Height=12,Padding=new(0),Margin=new(0,1,5,1),Background=TrendPlot.Ink(item),ToolTip="单击修改曲线颜色"};
+                var color=new Button{Style=swatchStyle,Background=TrendPlot.Ink(item),ToolTip="单击修改曲线颜色"};
                 color.Click+=(_,_)=>ChooseColor(item,color);DockPanel.SetDock(color,Dock.Left);
-                var line=new CheckBox{Margin=new(0,0,3,0),ToolTip="控制曲线显示，不影响标尺读数"};AutomationPropertiesSet(line,label);
+                var line=new CheckBox{Margin=new(0,0,4,0),ToolTip="控制曲线显示，不影响标尺读数"};AutomationPropertiesSet(line,label);
                 line.SetBinding(CheckBox.IsCheckedProperty,new System.Windows.Data.Binding(nameof(MonitorItem.Shown)){Source=item,Mode=System.Windows.Data.BindingMode.TwoWay});DockPanel.SetDock(line,Dock.Left);row.Children.Add(line);row.Children.Add(color);
-                var nameLabel=new TextBlock{FontFamily=new("Consolas, Microsoft YaHei UI"),Text=label+(has?"":" · 暂不可用"),TextTrimming=TextTrimming.CharacterEllipsis,Padding=new(0,2,0,2),ToolTip=$"{label}\n拖动变量名可排序或移到其他分图"};
+                var nameLabel=new TextBlock{FontFamily=new("Consolas, Microsoft YaHei UI"),FontSize=12.5,Foreground=has?ink:subtle,Text=label+(has?"":" · 暂不可用"),TextTrimming=TextTrimming.CharacterEllipsis,VerticalAlignment=VerticalAlignment.Center,Padding=new(0,1,4,1),ToolTip=$"{label}\n拖动变量名可排序或移到其他分图"};
                 nameLabel.PreviewMouseLeftButtonDown+=(_,e)=>ArmMonitorDrag(panel,item,e);
                 row.Children.Add(nameLabel);
-                children.Items.Add(new ListBoxItem{Content=row,Tag=item,HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new(1),ToolTip=label});
+                children.Items.Add(new ListBoxItem{Style=rowStyle,Content=row,Tag=item,HorizontalContentAlignment=HorizontalAlignment.Stretch,ToolTip=label});
             }
         }
         RefreshDetails();
@@ -247,6 +281,10 @@ public partial class MainWindow:Window {
     void RefreshDetails(){
         if(TimeCaption is null)return;
         TrendCalendarRange?.Sync(view,range);
+        int activeRuler=range?.ActiveRuler??(Ruler2Selector.IsChecked==true?2:1);
+        var key=(view,range?.Cursor??double.NaN,range?.PassiveCursor??double.NaN,activeRuler,valueCells.Count);
+        if(detailCache.View is not null&&ReferenceEquals(detailCache.View,key.view)&&detailCache==key)return;
+        detailCache=key;
         Sample? hit=null,otherHit=null;
         if(view is null||range is null||view.Blocks.Length==0)TimeCaption.Text="未载入采样";
         else {
@@ -254,11 +292,21 @@ public partial class MainWindow:Window {
             var head=$"标尺{range.ActiveRuler} · {position}";
             TimeCaption.Text=hit is null?$"{head}   ·   无采样":$"{head}   ·   {hit.Name}   ·   行 {hit.Row:N0}   ·   nSeq {hit.Sequence}   ·   PLC {Layout.LocalTime(hit.Block.Seconds[hit.Index])}";
         }
-        var (first,second)=range?.ActiveRuler==2?(otherHit,hit):(hit,otherHit);
+        var activeBrush=(Brush)FindResource("Ink");
+        var passiveBrush=(Brush)FindResource("Muted");
+        var (first,second)=activeRuler==2?(otherHit,hit):(hit,otherHit);
         foreach(var (item,cells) in valueCells){
-            Update(cells.First,first,item.Signal);Update(cells.Second,second,item.Signal);
+            Update(cells.First,first,item.Signal,activeRuler==1,activeBrush,passiveBrush);
+            Update(cells.Second,second,item.Signal,activeRuler==2,activeBrush,passiveBrush);
         }
-        static void Update(TextBlock cell,Sample? sample,Signal signal){var text=sample is null?"—":Format(sample.Value(signal));if(cell.Text!=text)cell.Text=text;}
+        static void Update(TextBlock cell,Sample? sample,Signal signal,bool active,Brush activeBrush,Brush passiveBrush){
+            var text=sample is null?"—":Format(sample.Value(signal));
+            if(cell.Text!=text)cell.Text=text;
+            var targetBrush=active&&text!="—"?activeBrush:passiveBrush;
+            if(!ReferenceEquals(cell.Foreground,targetBrush))cell.Foreground=targetBrush;
+            var targetWeight=active&&text!="—"?FontWeights.SemiBold:FontWeights.Normal;
+            if(cell.FontWeight!=targetWeight)cell.FontWeight=targetWeight;
+        }
     }
     void FullRange(object s,RoutedEventArgs e){if(ActiveRange is {} r){r.Set(r.First,r.Last-r.First);RenderActivePlot();}}
     void TailRange(object s,RoutedEventArgs e){if(ActiveData?.Period is int p&&ActiveRange is {} r){r.Set(r.Last-1000d/p,1000d/p);RenderActivePlot();}}
@@ -282,13 +330,3 @@ public partial class MainWindow:Window {
     void JumpEvent(object s,MouseButtonEventArgs e){if(e.OriginalSource is DependencyObject origin&&ItemsControl.ContainerFromElement(EventList,origin) is DataGridRow{Item:Change hit}&&ActiveRange is {} r){r.Scroll(hit.X);RenderActivePlot();(Inspecting?InspectionPlot:Plot).Focus();}}
     async void Export(object s,RoutedEventArgs e){if(ActiveData is not {} v||ActiveRange is not {} w)return;var d=new SaveFileDialog{Title="导出图窗原始采样",Filter="CSV 文件|*.csv",DefaultExt=".csv",FileName=$"IMTS_图窗_{DateTime.Now:yyyyMMdd_HHmmss}.csv"};if(d.ShowDialog(this)!=true)return;var visible=(Inspecting?InspectionVisible():Visible()).ToArray();var lo=w.Lo;var hi=w.Hi;try{int n=await Task.Run(()=>v.WriteCsv(d.FileName,visible,lo,hi));Status.Text=$"图窗导出完成：{n:N0} 行";}catch(Exception ex){Status.Text=ex.Message;}}
 }
-
-
-
-
-
-
-
-
-
-

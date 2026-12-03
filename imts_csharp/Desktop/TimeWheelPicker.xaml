@@ -1,20 +1,20 @@
 <UserControl x:Class="Imts.Desktop.TimeWheelPicker"
  xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
- <Grid>
-  <Grid.ColumnDefinitions><ColumnDefinition Width="77"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
-  <TextBox x:Name="ClockText" VerticalContentAlignment="Center" FontFamily="Consolas" Padding="3,0" ToolTip="24 小时制，格式 HH:mm:ss"/>
-  <Button x:Name="OpenButton" Grid.Column="1" Padding="6,4" Margin="2,0,0,0" Click="OpenClock" ToolTip="滚轮选择时、分、秒">
-   <Path Stroke="{StaticResource Accent}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 7,0.75 A 6.25,6.25 0 1 1 6.99,0.75 M 7,3.4 L 7,7 L 9.5,9" Width="14" Height="14"/>
+ <Grid Height="27">
+  <Grid.ColumnDefinitions><ColumnDefinition Width="82"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+  <TextBox x:Name="ClockText" Height="27" FontSize="12" VerticalContentAlignment="Center" HorizontalContentAlignment="Center" FontFamily="Consolas" Padding="4,0" ToolTip="24 小时制，格式 HH:mm:ss"/>
+  <Button x:Name="OpenButton" Grid.Column="1" Width="28" Height="27" Padding="0" Margin="3,0,0,0" Click="OpenClock" ToolTip="滚轮选择时、分、秒">
+   <Path Stroke="{StaticResource Accent}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" Data="M 6.5,0.75 A 5.75,5.75 0 1 1 6.49,0.75 M 6.5,3.2 L 6.5,6.5 L 8.9,8.3" Width="13" Height="13"/>
   </Button>
-  <Popup x:Name="ClockPopup" PlacementTarget="{Binding ElementName=ClockText}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
+  <Popup x:Name="ClockPopup" PlacementTarget="{Binding ElementName=ClockText}" Placement="Bottom" VerticalOffset="2" StaysOpen="False" AllowsTransparency="True">
    <Border Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1" CornerRadius="8" Padding="10" Width="238" PreviewKeyDown="ClockKey">
     <StackPanel>
      <UniformGrid x:Name="WheelColumns" Columns="3"/>
-     <Border BorderBrush="{StaticResource Border}" BorderThickness="0,1,0,0" Margin="0,6,0,0" Padding="0,7,0,0">
+     <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,1,0,0" Margin="0,6,0,0" Padding="0,7,0,0">
       <DockPanel>
-       <Button x:Name="ConfirmTime" DockPanel.Dock="Right" Content="确定" Background="{StaticResource Accent}" Foreground="White" BorderBrush="{StaticResource Accent}" Padding="10,4" Margin="0" Click="CommitClock"/>
-       <Button x:Name="NowTime" DockPanel.Dock="Left" HorizontalAlignment="Left" Content="此刻" Foreground="{StaticResource Accent}" BorderBrush="Transparent" Padding="8,4" Click="NowClock"/>
+       <Button x:Name="ConfirmTime" DockPanel.Dock="Right" Content="确定" Style="{StaticResource PrimaryButton}" Padding="11,4" Margin="0" Click="CommitClock"/>
+       <Button x:Name="NowTime" DockPanel.Dock="Left" HorizontalAlignment="Left" Content="此刻" Foreground="{StaticResource Accent}" BorderBrush="Transparent" Background="Transparent" Padding="8,4" Margin="0" Click="NowClock"/>
       </DockPanel>
      </Border>
     </StackPanel>

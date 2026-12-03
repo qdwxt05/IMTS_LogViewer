@@ -47,7 +47,7 @@ public partial class TimeWheelPicker : UserControl {
     public void ShowValue(DateTime? value){
         string next=value?.ToString("HH:mm:ss",CultureInfo.InvariantCulture)??"";
         displaying=true;
-        try {ClockPopup.IsOpen=false;if(Text!=next)Text=next;}
+        try {if(ClockPopup.IsOpen)ClockPopup.IsOpen=false;if(Text!=next)Text=next;}
         finally {displaying=false;}
     }
     static int Wrap(int value,int count)=>(value%count+count)%count;
