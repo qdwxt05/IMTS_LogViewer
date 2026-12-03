@@ -4,7 +4,7 @@ $repo=(Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
 $desktop=Join-Path $repo 'imts_csharp/Desktop'
 $project=Join-Path $desktop 'Desktop.csproj'
 $branch=(& git -C $repo branch --show-current)
-if($LASTEXITCODE -or $branch -ne 'codex/csharp-net8'){throw 'Use the codex/csharp-net8 branch.'}
+if($LASTEXITCODE -or $branch -ne 'main/csharp-net8'){throw 'Use the main/csharp-net8 branch.'}
 [xml]$projectXml=Get-Content -LiteralPath $project -Raw
 $version=[string]($projectXml.Project.PropertyGroup.Version | Where-Object {$_})
 if($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'){throw 'Invalid version in Desktop.csproj.'}

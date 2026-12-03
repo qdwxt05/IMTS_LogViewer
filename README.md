@@ -2,7 +2,7 @@
 
 **两根标尺对比同一信号在两个时刻的原始值。** 面向 Windows x64 的 .NET 8 / WPF 离线分析器，用于查看磁驱控制器的连续记录、末端快照和信号跳变。
 
-[下载 C# 版](https://github.com/qdwxt05/IMTS_LogViewer/releases/latest) · [逐版更新日志](imts_csharp/更新日志.md) · [Python 分支](https://github.com/qdwxt05/IMTS_LogViewer/tree/codex/python)
+[下载 C# 版](https://github.com/qdwxt05/IMTS_LogViewer/releases/latest) · [逐版更新日志](imts_csharp/更新日志.md) · [Python 分支](https://github.com/qdwxt05/IMTS_LogViewer/tree/main/python)
 
 ## 三步看趋势
 
@@ -26,4 +26,4 @@
 
 - [C# 使用、构建与验证](imts_csharp/README.md)：桌面界面在 `imts_csharp/Desktop/`，解码与趋势模型在 `imts_csharp/Core/`，检查项目在 `imts_csharp/Checks/` 和 `imts_csharp/DesktopChecks/`。
 - [独立 SSH 下载器](ssh_log_downloader/SOURCE_README.md)：单独构建、单独运行，不是分析器的运行依赖。
-- [分支与发布规则](维护分支.md)：`codex/csharp-net8` 维护 C# 版；现场日志、配置、诊断和发布包留在本机，不提交 Git。
+- [分支与发布规则](维护分支.md)：`main/csharp-net8` 维护 C# 版；现场日志、配置、诊断和发布包留在本机，不提交 Git。

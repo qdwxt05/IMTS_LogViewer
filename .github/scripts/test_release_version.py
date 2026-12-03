@@ -8,6 +8,44 @@ import release_version as r
 
 
 class ReleaseRules(unittest.TestCase):
+    def test_plan_handles_python_version_file_before_source_migration(self):
+        sha = 'a' * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            current = root / r.BRANCHES['main/python'][1]
+            current.parent.mkdir(parents=True)
+            current.write_text("CURRENT = '2.1.2'", encoding='utf-8')
+            output = root / 'output'
+            with patch.object(r, 'ROOT', root), patch.dict(r.os.environ, GITHUB_OUTPUT=str(output)), \
+                 patch.object(r, 'run', side_effect=[None, '', "CURRENT = '2.1.2'"]) as command:
+                r.plan('main/python', sha, False)
+            self.assertEqual(command.call_args.args, ('git', 'show', f'{sha}:release_tools/build_windows.py'))
+            self.assertIn('tag=\n', output.read_text(encoding='utf-8'))
+
+    def test_changelog_selects_exact_version(self):
+        text = '# 更新日志\n\n## V2.0.20｜另一版\n\n- 不混入\n\n## V2.0.2（日期）｜本版\n\n- 真实改动\n\n## V2.0.1｜旧版\n\n- 保留在附件\n'
+        self.assertEqual(r.changelog_entry(text, '2.0.2'), '## V2.0.2（日期）｜本版\n\n- 真实改动')
+        for bad in ('2.0.0', '2.0.21'):
+            with self.assertRaises(ValueError):
+                r.changelog_entry(text, bad)
+        with self.assertRaises(ValueError):
+            r.changelog_entry('## V2.0.2\n\n## V2.0.1\n- 旧版', '2.0.2')
+
+    def test_finish_verifies_and_passes_cumulative_changelog(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            source = folder / 'source.md'
+            text = '## V2.0.2｜本版\n\n- 实际改动\n\n## V2.0.1｜旧版\n\n- 累计历史\n'
+            source.write_text(text, encoding='utf-8')
+            (folder / r.analyzer_name('CS', '2.0.2')).write_bytes(b'zip')
+            (folder / r.SSH_ASSET_NAME).write_bytes(b'exe')
+            with patch.dict(r.CHANGELOG_SOURCES, CS=source), patch.object(r, 'run', return_value='a' * 40), \
+                 patch.object(r, 'gh'), patch.object(r, 'extract_ssh'), patch.object(r, 'publish') as publish:
+                r.finish('CS', '2.0.2', folder, 'owner/repo', 'a' * 40, False)
+            files = publish.call_args.args[3]
+            self.assertEqual([f.name for f in files], [r.analyzer_name('CS', '2.0.2'), r.SSH_ASSET_NAME, 'CHANGELOG.md'])
+            self.assertEqual(files[-1].read_bytes(), source.read_bytes())
+
     def test_finish_cli_accepts_workflow_arguments(self):
         args = ['release_version.py', 'finish', '--prefix', 'CS', '--version', '2.0.2',
                 '--out', 'bundle', '--repo', 'owner/repo', '--commit', 'a' * 40]
@@ -18,8 +56,8 @@ class ReleaseRules(unittest.TestCase):
 
     def test_version_gate_and_prefix(self):
         for branch, prefix, current, previous in [
-            ('codex/csharp-net8', 'CS', '1.0.11', '1.0.9'),
-            ('codex/python', 'Py', '2.1.2', '2.0.9'),
+            ('main/csharp-net8', 'CS', '1.0.11', '1.0.9'),
+            ('main/python', 'Py', '2.1.2', '2.0.9'),
         ]:
             with self.subTest(branch=branch):
                 self.assertEqual(r.release_tag(branch, current, previous), f'{prefix}_V{current}')
@@ -31,13 +69,13 @@ class ReleaseRules(unittest.TestCase):
             r.release_tag('other', '1.0.0', '0.9.0')
 
     def test_version_is_read_from_the_branch_source(self):
-        self.assertEqual(r.parse_version('codex/python', "CURRENT = '2.1.2'\n"), '2.1.2')
-        self.assertEqual(r.parse_version('codex/csharp-net8', '<Project><PropertyGroup><Version>1.0.11</Version></PropertyGroup></Project>'), '1.0.11')
+        self.assertEqual(r.parse_version('main/python', "CURRENT = '2.1.2'\n"), '2.1.2')
+        self.assertEqual(r.parse_version('main/csharp-net8', '<Project><PropertyGroup><Version>1.0.11</Version></PropertyGroup></Project>'), '1.0.11')
         for bad in ['v1.0.0', '1.2', '01.2.3', '1.2.3-rc1', '1.2.3\n']:
             with self.subTest(version=bad), self.assertRaises(ValueError):
-                r.release_tag('codex/python', bad, '0.0.1')
+                r.release_tag('main/python', bad, '0.0.1')
         with self.assertRaises(ValueError):
-            r.parse_version('codex/python', "CURRENT = '2.1.2'\nCURRENT = '2.1.3'\n")
+            r.parse_version('main/python', "CURRENT = '2.1.2'\nCURRENT = '2.1.3'\n")
 
     def test_ssh_attachment_has_a_fixed_name_and_rejects_a_bad_digest(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -56,9 +94,9 @@ class ReleaseRules(unittest.TestCase):
             self.assertEqual(out.name, 'SSHLogDownloader-win-x64.exe')
 
     def test_hosted_python_checks_run_packaging_without_desktop_geometry(self):
-        with patch.object(r, 'run') as command:
+        with patch.object(r.subprocess, 'run') as command:
             r.python_checks()
-        checks = {call.args[call.args.index('-p') + 1] for call in command.call_args_list}
+        checks = {call.args[0][call.args[0].index('-p') + 1] for call in command.call_args_list}
         self.assertEqual(checks, {'test_export.py', 'test_recorded_variables.py', 'test_timing_and_total.py',
                                   'test_viewer.py', 'test_parity_release.py'})
 
@@ -104,10 +142,15 @@ class ReleaseRules(unittest.TestCase):
                 tag = r.release_title(prefix, '1.0.11')
                 draft = {'id': 7, 'tag_name': tag, 'name': tag, 'draft': True, 'target_commitish': 'a' * 40}
                 with tempfile.TemporaryDirectory() as tmp:
-                    files = [Path(tmp) / r.analyzer_name(prefix, '1.0.11'), Path(tmp) / r.SSH_ASSET_NAME]
+                    files = [Path(tmp) / r.analyzer_name(prefix, '1.0.11'), Path(tmp) / r.SSH_ASSET_NAME, Path(tmp) / r.CHANGELOG_ASSET]
                     for f in files:
                         f.write_bytes(f.name.encode())
-                    draft['body'] = r.release_notes(files, prefix)
+                    entry = '## V1.0.11\n\n- 本版更新'
+                    files[-1].write_text(entry + '\n\n## V1.0.10\n- 旧版', encoding='utf-8')
+                    draft['body'] = r.release_notes(files, prefix, entry)
+                    self.assertIn(entry, draft['body'])
+                    self.assertIn(r.CHANGELOG_ASSET, draft['body'])
+                    self.assertNotIn('V1.0.10', draft['body'])
                     assets = [dict(name=f.name, state='uploaded', digest=r.file_digest(f), size=f.stat().st_size)
                               for f in files]
                     final = dict(draft, draft=False)
@@ -120,24 +163,26 @@ class ReleaseRules(unittest.TestCase):
                     self.assertEqual(len(edits), 1)
                     self.assertIn(expected, edits[0].args)
 
-    def test_draft_only_published_after_both_checksums_match(self):
+    def test_draft_only_published_after_all_checksums_match(self):
         with tempfile.TemporaryDirectory() as tmp:
-            files = [Path(tmp) / s for s in ('IMTS_LogViewer_Py_V2.1.2.zip', r.SSH_ASSET_NAME)]
+            files = [Path(tmp) / s for s in ('IMTS_LogViewer_Py_V2.1.2.zip', r.SSH_ASSET_NAME, r.CHANGELOG_ASSET)]
             for f in files:
                 f.write_bytes(f.name.encode())
+            entry = '## V2.1.2\n\n- 本版更新'
+            files[-1].write_text(entry, encoding='utf-8')
             sha = 'a' * 40
             draft = {'id': 42, 'tag_name': 'Py_V2.1.2', 'name': 'Py_V2.1.2', 'draft': True,
-                     'target_commitish': sha, 'body': r.release_notes(files, 'Py')}
+                     'target_commitish': sha, 'body': r.release_notes(files, 'Py', entry)}
             final = dict(draft, draft=False)
             assets = [dict(name=f.name, state='uploaded', digest=r.file_digest(f), size=f.stat().st_size) for f in files]
-            for ssh_valid in (False, True):
-                with self.subTest(ssh_valid=ssh_valid):
-                    remote_assets = [assets[0], dict(assets[1], digest=assets[1]['digest'] if ssh_valid else 'bad')]
+            for invalid_index in (0, 1, 2, None):
+                with self.subTest(invalid_index=invalid_index):
+                    remote_assets = [dict(a, digest='bad') if i == invalid_index else a for i, a in enumerate(assets)]
                     responses = [{'private': True}, [], remote_assets, remote_assets]
-                    if ssh_valid:
+                    if invalid_index is None:
                         responses += [{'private': True}, final, assets]
                     with patch.object(r, 'gh_json', side_effect=responses), patch.object(r, 'releases_for_tag', return_value=[draft]), patch.object(r, 'gh') as mutate:
-                        if ssh_valid:
+                        if invalid_index is None:
                             r.publish('owner/repo', draft['tag_name'], sha, files, 'Py')
                             self.assertTrue(any(c.args[:2] == ('release', 'edit') for c in mutate.call_args_list))
                         else:
