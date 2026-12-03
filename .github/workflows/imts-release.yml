@@ -75,7 +75,7 @@ jobs:
       - name: Verify attachments and publish on version increase
         shell: pwsh
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
         run: |
           $out = Join-Path $env:RUNNER_TEMP 'imts-release'
           $params = @('--prefix', $env:EDITION, '--version', $env:VERSION, '--out', $out, '--repo', $env:GITHUB_REPOSITORY, '--commit', $env:GITHUB_SHA)
