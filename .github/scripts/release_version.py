@@ -14,9 +14,11 @@ from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[2]
 BRANCHES = {
-    'codex/csharp-net8': ('CS', 'imts_csharp/Desktop/Desktop.csproj'),
-    'codex/python': ('Py', 'src/release_tools/build_windows.py'),
+    'main/csharp-net8': ('CS', 'imts_csharp/Desktop/Desktop.csproj'),
+    'main/python': ('Py', 'src/release_tools/build_windows.py'),
 }
+CHANGELOG_SOURCES = {'CS': Path('imts_csharp/更新日志.md'), 'Py': Path('src/release_tools/更新日志.md')}
+CHANGELOG_ASSET = 'CHANGELOG.md'
 VERSION = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
 SHA = re.compile(r'[0-9a-f]{40}')
 SSH_TAG = 'ssh-log-downloader'
@@ -74,7 +76,10 @@ def plan(branch, previous_commit, verify_only):
         if not SHA.fullmatch(previous_commit):
             raise ValueError('Invalid before-commit SHA')
         run('git', 'merge-base', '--is-ancestor', previous_commit, 'HEAD')
-        previous = parse_version(branch, run('git', 'show', f'{previous_commit}:{path}', capture=True).lstrip('\ufeff'))
+        previous_path = path
+        if prefix == 'Py' and not run('git', 'ls-tree', previous_commit, '--', path, capture=True).strip():
+            previous_path = 'release_tools/build_windows.py'
+        previous = parse_version(branch, run('git', 'show', f'{previous_commit}:{previous_path}', capture=True).lstrip('\ufeff'))
     tag = release_tag(branch, current, previous, verify_only=verify_only)
     print(f'{branch}: {previous or "no prior push version"} -> {current}; {tag or "skip (version not increased)"}')
     with Path(os.environ['GITHUB_OUTPUT']).open('a', encoding='utf-8') as output:
@@ -170,11 +175,21 @@ def releases_for_tag(repo, tag):
     return [release for page in pages for release in page if release['tag_name'] == tag]
 
 
-def release_notes(files, prefix):
+def changelog_entry(text, version):
+    sections = re.split(r'(?m)(?=^##[ \t]+)', text)
+    entry = re.compile(rf'^##[ \t]+V{re.escape(version)}(?=[ \t（(｜|：:—-]|$)')
+    matches = [section.strip() for section in sections if entry.match(section.split('\n', 1)[0])]
+    if len(matches) != 1 or not matches[0].partition('\n')[2].strip():
+        raise ValueError(f'Changelog must contain one nonempty ## V{version} entry')
+    return matches[0]
+
+
+def release_notes(files, prefix, entry=None):
+    changes = f'- `{CHANGELOG_ASSET}`：完整累计更新日志。\n\n{entry}\n' if entry else ''
     return (f'IMTS 磁驱日志分析器 · {EDITION_LABEL[prefix]} Windows x64。\n\n'
             f'- `{files[0].name}`：分析器发布包。\n'
-            f'- `{SSH_ASSET_NAME}`：独立 SSH 日志下载器，无需解压。\n\n'
-            '<!-- managed-by-imts-release-workflow -->')
+            f'- `{SSH_ASSET_NAME}`：独立 SSH 日志下载器，无需解压。\n'
+            f'{changes}\n<!-- managed-by-imts-release-workflow -->')
 
 
 def private_repo(repo):
@@ -203,7 +218,11 @@ def publish(repo, tag, commit, files, prefix):
     refs = gh_json(f'repos/{repo}/git/matching-refs/tags/{tag}')
     if any(ref['ref'] == f'refs/tags/{tag}' and ref['object']['sha'] != commit for ref in refs):
         raise ValueError(f'Existing {tag} points to a different commit')
-    notes = release_notes(files, prefix)
+    version = tag.removeprefix(f'{prefix}_V')
+    required = [analyzer_name(prefix, version), SSH_ASSET_NAME, CHANGELOG_ASSET]
+    if [f.name for f in files] != required:
+        raise ValueError(f'{tag} requires the analyzer, SSH downloader and changelog')
+    notes = release_notes(files, prefix, changelog_entry(files[-1].read_text(encoding='utf-8-sig'), version))
     latest = latest_flag(prefix)
     if record is None:
         gh('release', 'create', tag, '--repo', repo, '--target', commit,
@@ -226,16 +245,16 @@ def publish(repo, tag, commit, files, prefix):
             args = ['--clobber'] if asset else []
             gh('release', 'upload', tag, str(file), '--repo', repo, *args)
     verified = gh_json(endpoint + '/assets?per_page=100')
-    if len(verified) != 2 or {a['name'] for a in verified} != expected.keys() or not all(map(matches, verified)):
+    if len(verified) != len(expected) or {a['name'] for a in verified} != expected.keys() or not all(map(matches, verified)):
         raise ValueError(f'Attachment checksum mismatch; {tag} left as a draft')
     private_repo(repo)
     gh('release', 'edit', tag, '--repo', repo, '--draft=false', f'--latest={latest}')
     published = gh_json(endpoint)
     after = gh_json(endpoint + '/assets?per_page=100')
-    if (published['draft'] or published['name'] != tag or len(after) != 2 or
+    if (published['draft'] or published['name'] != tag or published['body'] != notes or len(after) != len(expected) or
             {a['name'] for a in after} != expected.keys() or not all(map(matches, after))):
         raise ValueError(f'Published release {tag} failed readback')
-    print(f'Published {tag} with both verified assets')
+    print(f'Published {tag} with all three verified assets')
 
 
 def republish(repo, tag, files, prefix):
@@ -255,7 +274,10 @@ def republish(repo, tag, files, prefix):
     expected = expected_assets(files)
     if len(expected) != 2:
         raise ValueError(f'Republishing {tag} must ship exactly two assets')
-    for stale in gh_json(endpoint + '/assets?per_page=100'):
+    before = gh_json(endpoint + '/assets?per_page=100')
+    if any(a['name'] == CHANGELOG_ASSET for a in before):
+        raise ValueError(f'Legacy renaming is not available for {tag} with a changelog attachment')
+    for stale in before:
         if stale['name'] not in expected:
             print(f'Deleting stale attachment {stale["name"]}')
             gh('api', '-X', 'DELETE', endpoint + f'/assets/{stale["id"]}', '--silent')
@@ -281,10 +303,14 @@ def finish(prefix, version, out, repo, commit, verify_only):
         raise ValueError('Release commit must match the checkout')
     filename = analyzer_name(prefix, version)
     tag = release_title(prefix, version)
+    source = ROOT / CHANGELOG_SOURCES[prefix]
+    changelog_entry(source.read_text(encoding='utf-8-sig'), version)
+    changelog = out / CHANGELOG_ASSET
+    shutil.copyfile(source, changelog)
     archive, downloader = out / SSH_ARCHIVE, out / SSH_ASSET_NAME
     gh('release', 'download', SSH_TAG, '--repo', repo, '--pattern', SSH_ARCHIVE, '--output', str(archive), '--clobber')
     extract_ssh(archive, downloader, SSH_DIGEST)
-    files = [out / filename, downloader]
+    files = [out / filename, downloader, changelog]
     for f in files:
         print(f'{f.name} {file_digest(f)}')
     if verify_only:
@@ -344,6 +370,10 @@ def main():
         p.add_argument('--prefix', required=True)
         p.add_argument('--version', required=True)
         p.add_argument('--out', type=Path, required=True)
+        if name == 'finish':
+            p.add_argument('--repo', required=True)
+            p.add_argument('--commit', required=True)
+            p.add_argument('--verify-only', action='store_true')
     p = command.add_parser('rename-published')
     p.add_argument('--prefix', required=True)
     p.add_argument('--version', required=True)

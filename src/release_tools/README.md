@@ -21,3 +21,5 @@ $env:PYTHONPATH = 'src/log_csv_tool/tests'
 python -m unittest discover -s src/release_tools/tests -v
 python -m unittest discover -s src/log_csv_tool/tests -v
 ```
+
+GitHub 发版前在[累计更新日志](更新日志.md)新增唯一非空的 `## Vx.y.z` 章节。Release 正文自动显示本版内容，并附完整 `CHANGELOG.md`。

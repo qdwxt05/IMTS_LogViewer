@@ -2,7 +2,7 @@ name: IMTS Windows release
 
 on:
   push:
-    branches: [codex/csharp-net8, codex/python]
+    branches: [main/csharp-net8, main/python]
     paths:
       - imts_csharp/Desktop/Desktop.csproj
       - src/release_tools/build_windows.py
@@ -18,7 +18,7 @@ env:
 
 jobs:
   plan:
-    if: github.ref == 'refs/heads/codex/csharp-net8' || github.ref == 'refs/heads/codex/python'
+    if: github.ref == 'refs/heads/main/csharp-net8' || github.ref == 'refs/heads/main/python'
     runs-on: ubuntu-24.04
     outputs:
       prefix: ${{ steps.plan.outputs.prefix }}

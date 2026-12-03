@@ -2,7 +2,7 @@
 
 **用桌面版看曲线，用批量导出器整理 CSV。** 面向 Windows 的 Python / Tkinter 离线工具，适合从磁驱日志定位异常，再把指定设备或时间段的数据交给表格或脚本继续处理。
 
-[下载 Python 版](https://github.com/qdwxt05/IMTS_LogViewer/releases/tag/Py_V2.1.2) · [桌面使用说明](docs/磁驱日志分析器_使用说明.md) · [C# 分支](https://github.com/qdwxt05/IMTS_LogViewer/tree/codex/csharp-net8)
+[下载 Python 版](https://github.com/qdwxt05/IMTS_LogViewer/releases/tag/Py_V2.1.2) · [累计更新日志](src/release_tools/更新日志.md) · [桌面使用说明](docs/磁驱日志分析器_使用说明.md) · [C# 分支](https://github.com/qdwxt05/IMTS_LogViewer/tree/main/csharp-net8)
 
 ## 打开一批日志
 
@@ -39,4 +39,4 @@
 | [`src/ssh_log_downloader/`](src/ssh_log_downloader/SOURCE_README.md) | 独立 SSH/SFTP 日志下载器，可用根目录 `启动SSH日志下载器.cmd` 启动。 |
 | [`docs/`](docs/) | 使用指南、字段复核和分支约定。 |
 
-`codex/python` 只维护 Python 版；C# 版在另一条分支。本机日志、配置、诊断与发布包放在 `local_data/`，不提交 Git。[查看分支与发布规则](docs/维护分支.md)。
+`main/python` 只维护 Python 版；C# 版在另一条分支。本机日志、配置、诊断与发布包放在 `local_data/`，不提交 Git。[查看分支与发布规则](docs/维护分支.md)。
