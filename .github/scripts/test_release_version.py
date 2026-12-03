@@ -253,6 +253,40 @@ class ReleaseRules(unittest.TestCase):
                 r.republish('owner/repo', 'Py_V2.1.2', files, 'Py')
             mutate.assert_not_called()
 
+    def test_publish_retries_draft_and_published_readback(self):
+        tag = 'CS_V2.0.6'
+        sha = 'b' * 40
+        with tempfile.TemporaryDirectory() as tmp:
+            files = [Path(tmp) / r.analyzer_name('CS', '2.0.6'), Path(tmp) / r.SSH_ASSET_NAME]
+            for f in files:
+                f.write_bytes(f.name.encode())
+            entry = '## V2.0.6\n\n- 草稿读回重试'
+            previous = {'tag_name': 'CS_V2.0.5', 'draft': False, 'prerelease': False}
+            draft = {'id': 18, 'tag_name': tag, 'name': tag, 'draft': True,
+                     'target_commitish': sha, 'body': r.release_notes(files, 'CS', entry)}
+            final = dict(draft, draft=False)
+            assets = [dict(name=f.name, state='uploaded', digest=r.file_digest(f), size=f.stat().st_size) for f in files]
+            responses = [{'private': True}, [], [], assets, {'private': True}, draft, final, assets]
+            with patch.object(r, 'gh_json', side_effect=responses), \
+                 patch.object(r, 'github_releases', return_value=[previous]), \
+                 patch.object(r, 'releases_for_tag', side_effect=[[], [], [draft]]), \
+                 patch.object(r, 'gh') as mutate, \
+                 patch.object(r.time, 'sleep') as sleep:
+                r.publish('owner/repo', tag, sha, files, 'CS', entry + '\n\n## V2.0.5\n- 上版')
+            self.assertEqual([c.args for c in sleep.call_args_list], [(1,), (2,), (1,)])
+            verbs = [c.args[:2] for c in mutate.call_args_list]
+            self.assertEqual(verbs, [('release', 'create'), ('release', 'upload'), ('release', 'upload'), ('release', 'edit')])
+
+    def test_wait_for_release_fails_on_timeout_or_duplicate(self):
+        with patch.object(r, 'releases_for_tag', return_value=[]), patch.object(r.time, 'sleep') as sleep:
+            with self.assertRaises(ValueError):
+                r.wait_for_release('owner/repo', 'CS_V2.0.6', delays=(1, 2))
+        self.assertEqual([c.args for c in sleep.call_args_list], [(1,), (2,)])
+        with patch.object(r, 'releases_for_tag', return_value=[{'id': 1}, {'id': 2}]), patch.object(r.time, 'sleep') as sleep:
+            with self.assertRaises(ValueError):
+                r.wait_for_release('owner/repo', 'CS_V2.0.6', delays=(1, 2))
+        sleep.assert_not_called()
+
 
 if __name__ == '__main__':
     unittest.main()

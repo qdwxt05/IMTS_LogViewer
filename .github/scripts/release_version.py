@@ -8,6 +8,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from xml.etree import ElementTree
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -29,6 +30,7 @@ EDITION_LABEL = {'CS': 'C# .NET 8', 'Py': 'Python'}
 # Only the C# edition carries GitHub's "Latest" badge; Python releases are always marked
 # non-latest so a later Python publication can never steal the badge from C#.
 LATEST_EDITION = 'CS'
+READBACK_DELAYS = (1, 2, 3, 5, 8)
 
 
 def version_parts(version):
@@ -178,6 +180,18 @@ def releases_for_tag(repo, tag):
     return [release for release in github_releases(repo) if release['tag_name'] == tag]
 
 
+def wait_for_release(repo, tag, delays=READBACK_DELAYS):
+    for delay in (*delays, None):
+        matches = releases_for_tag(repo, tag)
+        if len(matches) == 1:
+            return matches[0]
+        if len(matches) > 1:
+            raise ValueError(f'Multiple release records for {tag}')
+        if delay is not None:
+            time.sleep(delay)
+    raise ValueError(f'Created draft release {tag} did not appear in GitHub API readback')
+
+
 def previous_published_version(releases, prefix, version):
     current = version_parts(version)
     tag_pattern = re.compile(rf'{re.escape(prefix)}_V({VERSION.pattern})')
@@ -257,7 +271,7 @@ def publish(repo, tag, commit, files, prefix, changelog):
     if record is None:
         gh('release', 'create', tag, '--repo', repo, '--target', commit,
            '--title', tag, '--notes', notes, '--draft', f'--latest={latest}')
-        record, = releases_for_tag(repo, tag)
+        record = wait_for_release(repo, tag)
     if not record['draft'] or record['target_commitish'] != commit or record['name'] != tag or record['body'] != notes:
         raise ValueError(f'Refusing to change an unrelated draft: {tag}')
     endpoint = f'repos/{repo}/releases/{record["id"]}'
@@ -279,7 +293,12 @@ def publish(repo, tag, commit, files, prefix, changelog):
         raise ValueError(f'Attachment checksum mismatch; {tag} left as a draft')
     private_repo(repo)
     gh('release', 'edit', tag, '--repo', repo, '--draft=false', f'--latest={latest}')
-    published = gh_json(endpoint)
+    for delay in (*READBACK_DELAYS[:3], None):
+        published = gh_json(endpoint)
+        if not published['draft']:
+            break
+        if delay is not None:
+            time.sleep(delay)
     after = gh_json(endpoint + '/assets?per_page=100')
     if (published['draft'] or published['name'] != tag or published['body'] != notes or len(after) != len(expected) or
             {a['name'] for a in after} != expected.keys() or not all(map(matches, after))):
