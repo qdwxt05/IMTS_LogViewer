@@ -341,6 +341,10 @@ def main():
         p.add_argument('--prefix', required=True)
         p.add_argument('--version', required=True)
         p.add_argument('--out', type=Path, required=True)
+        if name == 'finish':
+            p.add_argument('--repo', required=True)
+            p.add_argument('--commit', required=True)
+            p.add_argument('--verify-only', action='store_true')
     p = command.add_parser('rename-published')
     p.add_argument('--prefix', required=True)
     p.add_argument('--version', required=True)

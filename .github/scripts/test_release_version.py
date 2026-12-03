@@ -8,6 +8,14 @@ import release_version as r
 
 
 class ReleaseRules(unittest.TestCase):
+    def test_finish_cli_accepts_workflow_arguments(self):
+        args = ['release_version.py', 'finish', '--prefix', 'CS', '--version', '2.0.2',
+                '--out', 'bundle', '--repo', 'owner/repo', '--commit', 'a' * 40]
+        for extra in ([], ['--verify-only']):
+            with self.subTest(extra=extra), patch('sys.argv', args + extra), patch.object(r, 'finish') as finish:
+                r.main()
+                finish.assert_called_once_with('CS', '2.0.2', Path('bundle'), 'owner/repo', 'a' * 40, bool(extra))
+
     def test_version_gate_and_prefix(self):
         for branch, prefix, current, previous in [
             ('codex/csharp-net8', 'CS', '1.0.11', '1.0.9'),
