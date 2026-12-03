@@ -76,7 +76,20 @@ jobs:
         shell: pwsh
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PAT || github.token }}
+          HAS_RELEASE_PAT: ${{ secrets.RELEASE_PAT != '' }}
         run: |
+          if ($env:HAS_RELEASE_PAT -eq 'true') {
+            $login = gh api user --jq '.login'
+            if ($LASTEXITCODE) { throw "RELEASE_PAT failed to authenticate against GitHub API." }
+            $canPush = gh api "repos/$env:GITHUB_REPOSITORY" --jq '.permissions.push'
+            if ($LASTEXITCODE) { throw "RELEASE_PAT ($login) cannot access $env:GITHUB_REPOSITORY." }
+            Write-Host "Publisher auth: RELEASE_PAT ($login), Contents write: $canPush"
+            if ($canPush -ne 'true') {
+              throw "RELEASE_PAT ($login) lacks Contents: Read and write permission on $env:GITHUB_REPOSITORY"
+            }
+          } else {
+            Write-Host "Publisher auth: default github.token (github-actions[bot])"
+          }
           $out = Join-Path $env:RUNNER_TEMP 'imts-release'
           $params = @('--prefix', $env:EDITION, '--version', $env:VERSION, '--out', $out, '--repo', $env:GITHUB_REPOSITORY, '--commit', $env:GITHUB_SHA)
           if ($env:GITHUB_EVENT_NAME -eq 'workflow_dispatch') { $params += '--verify-only' }
