@@ -83,7 +83,30 @@ static class Smoke {
             }
             dual.Set(data.Hi-300,300);
             var visible=RulerLines();
-            Check(visible.Length==1&&!visible[0].Dashed&&dual.PassiveCursor==data.Lo,"offscreen passive ruler is not drawn and keeps its position");
+            Check(visible.Length==2&&visible[0].Dashed&&!visible[1].Dashed&&dual.PassiveCursor==dual.Lo&&dual.Cursor==data.Hi-1,"left-overflow passive ruler docks to left viewport edge");
+            dual.Set(data.Lo,300);
+            var dockedRight=RulerLines();
+            Check(dual.Cursor==dual.Hi&&dual.PassiveCursor==dual.Hi&&dockedRight.Length==1&&!dockedRight[0].Dashed,"both right-overflow rulers dock to right edge without duplicate line");
+            var flags=BindingFlags.Instance|BindingFlags.NonPublic;
+            var b1=(Rect)typeof(TrendPlot).GetField("badge1Rect",flags)!.GetValue(plot)!;
+            var b2=(Rect)typeof(TrendPlot).GetField("badge2Rect",flags)!.GetValue(plot)!;
+            Check(!b1.IsEmpty&&!b2.IsEmpty&&!b1.IntersectsWith(b2),"docked overlapping rulers expose separate clickable 1 and 2 badges");
+            var beginLeft=typeof(TrendPlot).GetMethod("BeginLeftPress",flags)!;
+            var dragMove=typeof(TrendPlot).GetMethod("ApplyDragMove",flags)!;
+            var endLeft=typeof(TrendPlot).GetMethod("EndLeftRelease",flags)!;
+            Point Center(Rect r)=>new(r.Left+r.Width/2,r.Top+r.Height/2);
+            beginLeft.Invoke(plot,[Center(b1)]);endLeft.Invoke(plot,[Center(b1)]);
+            Check(dual.ActiveRuler==1&&dual.Cursor==dual.Hi&&dual.PassiveCursor==dual.Hi,"clicking badge 1 switches active ruler without jumping position");
+            RulerLines();
+            b2=(Rect)typeof(TrendPlot).GetField("badge2Rect",flags)!.GetValue(plot)!;
+            var c2=Center(b2);
+            beginLeft.Invoke(plot,[c2]);dragMove.Invoke(plot,[c2.X-60]);endLeft.Invoke(plot,[new Point(c2.X-60,c2.Y)]);
+            Check(dual.ActiveRuler==2&&dual.Cursor<dual.Hi&&dual.PassiveCursor==dual.Hi,"dragging badge 2 switches to ruler 2 and drags it smoothly while ruler 1 stays docked");
+            dual.Set(dual.First,dual.Last-dual.First);dual.SelectRuler(1);dual.Move(dual.First);dual.SelectRuler(2);dual.Move(dual.Last);
+            RulerLines();
+            b1=(Rect)typeof(TrendPlot).GetField("badge1Rect",flags)!.GetValue(plot)!;
+            beginLeft.Invoke(plot,[Center(b1)]);endLeft.Invoke(plot,[Center(b1)]);
+            Check(dual.ActiveRuler==1&&dual.Cursor==dual.First&&dual.PassiveCursor==dual.Last,"clicking separated badge 1 switches control without moving either ruler");
             var sig=SignalDirectory.Resolve("entry0_nStep")!;
             var multi=DataView.Build(LogCatalog.Open(folder.FullName,20),null,[sig]);
             var panels=new[]{new MonitorPanel("上图"),new MonitorPanel("下图")};foreach(var panel in panels)panel.Add(sig);
@@ -539,19 +562,28 @@ static class Smoke {
                 }
                 RightClick();Check(range.ActiveRuler==2&&((RadioButton)w.FindName("InspectionRuler2")).IsChecked==true&&range.Cursor==r2Pos&&range.PassiveCursor==r1Pos,"right-click switches ruler 1 to 2 without moving markers");
                 RightClick();Check(range.ActiveRuler==1&&((RadioButton)w.FindName("InspectionRuler1")).IsChecked==true&&range.Cursor==r1Pos&&range.PassiveCursor==r2Pos,"second right-click switches ruler 2 back to 1");
-                range.Set(range.First+1,1.5);
+                range.Set(range.First+1,1.5);range.Move(range.Lo+range.Span*.5);
                 double loBefore=range.Lo,cursorBefore=range.Cursor;
                 plot.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0,System.Windows.Input.MouseButton.Middle){RoutedEvent=UIElement.MouseDownEvent});
                 var dragField=typeof(TrendPlot).GetField("drag",BindingFlags.Instance|BindingFlags.NonPublic)!;
                 var dragValue=dragField.GetValue(plot)!;
                 var dragStart=(double)dragValue.GetType().GetField("Item1")!.GetValue(dragValue)!;
                 var applyMove=typeof(TrendPlot).GetMethod("ApplyDragMove",BindingFlags.Instance|BindingFlags.NonPublic)!;
-                applyMove.Invoke(plot,[dragStart-80d]);
+                applyMove.Invoke(plot,[dragStart-40d]);
                 Check(range.Lo>loBefore,"middle-button drag left pans viewport right");
-                applyMove.Invoke(plot,[dragStart+80d]);
+                applyMove.Invoke(plot,[dragStart+40d]);
                 Check(range.Lo<loBefore,"middle-button drag right pans viewport left");
                 plot.RaiseEvent(new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0,System.Windows.Input.MouseButton.Middle){RoutedEvent=UIElement.MouseUpEvent});
-                Check(dragField.GetValue(plot) is null&&range.Cursor==cursorBefore,"middle-button release ends pan without moving active ruler");
+                Check(dragField.GetValue(plot) is null&&range.Cursor==cursorBefore,"middle-button release ends pan without moving in-range active ruler");
+                // Render once to populate badge hit rects, then click badge 2 to switch MainWindow selector.
+                var bRender=new RenderTargetBitmap(800,300,96,96,PixelFormats.Pbgra32);bRender.Render(plot);
+                var pf=BindingFlags.Instance|BindingFlags.NonPublic;
+                var pb2=(Rect)typeof(TrendPlot).GetField("badge2Rect",pf)!.GetValue(plot)!;
+                Check(!pb2.IsEmpty,"inspection plot exposes badge 2 rect");
+                var pCenter=new Point(pb2.Left+pb2.Width/2,pb2.Top+pb2.Height/2);
+                typeof(TrendPlot).GetMethod("BeginLeftPress",pf)!.Invoke(plot,[pCenter]);
+                typeof(TrendPlot).GetMethod("EndLeftRelease",pf)!.Invoke(plot,[pCenter]);
+                Check(range.ActiveRuler==2&&((RadioButton)w.FindName("InspectionRuler2")).IsChecked==true,"clicking badge 2 syncs inspection ruler radio button");
                 range.Zoom(.5,.5);Key(System.Windows.Input.Key.Home);Check(range.Lo==range.First&&range.Hi==range.Last,"Home restores bounds");
             }
             Picker("InspectionPicker").SelectedItem="线体1";Ready();

@@ -38,8 +38,9 @@ public sealed class TrendPlot:FrameworkElement {
     }if(!customPens.TryGetValue(c,out var pen))customPens[c]=pen=Pen(Brush(c),1.55);return pen;}
     public static Brush Ink(MonitorItem item)=>InkPen(item).Brush;
     int PanelAt(double y)=>Math.Clamp((int)(y/Math.Max(1,(ActualHeight-24)/panels.Length)),0,panels.Length-1);
-    (double Start,double Lo,double Span,bool Marker,bool Moved,MouseButton Button)? drag;
+    (double Start,double Lo,double Span,bool Marker,bool Moved,MouseButton Button,bool FromBadge,double StartCursor)? drag;
     Point? rightPress;
+    Rect badge1Rect=Rect.Empty,badge2Rect=Rect.Empty;
     double SpanPixels=>Math.Max(1,ActualWidth-Left-Right);
     public event Action? Changed;
     public event Action<int>? RulerRequested;
@@ -218,44 +219,68 @@ public sealed class TrendPlot:FrameworkElement {
         axesCache=axes;
     }
     void DrawRulers(DrawingContext dc,DataView data,TrendWindow window){
-        if(window.DualRulers&&window.PassiveCursor!=window.Cursor)Draw(window.PassiveCursor,3-window.ActiveRuler,false);
-        Draw(window.Cursor,window.DualRulers?window.ActiveRuler:0,true);
-        void Draw(double position,int number,bool active){
+        badge1Rect=Rect.Empty;badge2Rect=Rect.Empty;
+        bool overlapped=window.DualRulers&&window.PassiveCursor==window.Cursor;
+        if(window.DualRulers&&!overlapped)Draw(window.PassiveCursor,3-window.ActiveRuler,false);
+        Draw(window.Cursor,window.DualRulers?window.ActiveRuler:0,true,overlapped);
+        void Draw(double position,int number,bool active,bool showPassiveBadge=false){
             if(!window.Contains(position))return;
             var pen=active?RulerPen:PassiveRulerPen;
-            if(panels.Length>0)DrawRuler(dc,data,position,pen,active,number);
+            if(panels.Length>0)DrawRuler(dc,data,position,pen,active,number,showPassiveBadge?3-window.ActiveRuler:0);
             else{
                 double x=Pixel(position);
                 dc.DrawLine(pen,new(x,25),new(x,ActualHeight-28));
-                DrawRulerBadge(dc,x,25,number,active);
+                DrawRulerBadge(dc,x,25,number,active,showPassiveBadge?3-window.ActiveRuler:0);
                 if(active)PaintText(dc,data.Time(position),Math.Clamp(x-37,0,Math.Max(0,ActualWidth-80)),ActualHeight-21,Muted,11,true);
             }
         }
     }
-    void DrawRuler(DrawingContext dc,DataView data,double position,Pen pen,bool active,int number){
+    void DrawRuler(DrawingContext dc,DataView data,double position,Pen pen,bool active,int number,int pairedPassive=0){
         double x=Pixel(position);var hit=active?data.Find(position):null;
         if(scales.Length==0||scales[^1].Bottom<=scales[0].Top)return;
         // One stroke keeps both the solid line and dash phase continuous across panel gutters.
         dc.DrawLine(pen,new(x,scales[0].Top),new(x,scales[^1].Bottom));
         for(int j=0;j<scales.Length;j++){
             var (top,bottom,low,high)=scales[j];if(bottom<=top)continue;
-            dc.PushClip(new RectangleGeometry(new Rect(Left,top,SpanPixels,bottom-top)));
+            dc.PushClip(new RectangleGeometry(new Rect(Left-4,top-4,SpanPixels+8,bottom-top+8)));
             if(hit is not null)foreach(var item in panels[j].Items){
                 double v=hit.Value(item.Signal);if(double.IsFinite(v))dc.DrawEllipse(Brushes.White,InkPen(item),new(x,bottom-(v-low)/(high-low)*(bottom-top)),3.3,3.3);
             }
             dc.Pop();
         }
-        DrawRulerBadge(dc,x,scales[0].Top,number,active);
+        DrawRulerBadge(dc,x,scales[0].Top,number,active,pairedPassive);
     }
-    void DrawRulerBadge(DrawingContext dc,double x,double top,int number,bool active){
+    void RecordBadge(int number,Rect rect){if(number==1)badge1Rect=rect;else if(number==2)badge2Rect=rect;}
+    void DrawRulerBadge(DrawingContext dc,double x,double top,int number,bool active,int pairedPassive=0){
         const double w=19,h=15;
         double left=Math.Clamp(x-w/2,Left-4,Math.Max(Left-4,ActualWidth-w-4));
         double y=Math.Max(2,top-h-1);
-        dc.DrawRoundedRectangle(active?Teal:Brushes.White,active?null:PassiveBadgePen,new Rect(left,y,w,h),3.5,3.5);
+        if(pairedPassive!=0){
+            double sideLeft=left+w+2<=ActualWidth-4?left+w+2:Math.Max(Left-4,left-w-2);
+            var sideRect=new Rect(sideLeft,y,w,h);
+            RecordBadge(pairedPassive,sideRect);
+            dc.DrawRoundedRectangle(Brushes.White,PassiveBadgePen,sideRect,3.5,3.5);
+            var pt=MakeText(pairedPassive.ToString(CultureInfo.InvariantCulture),Passive,10.5,MonoSemi);
+            dc.DrawText(pt,new(sideLeft+(w-pt.Width)/2,y+(h-pt.Height)/2));
+        }
+        var rect=new Rect(left,y,w,h);
+        if(number!=0)RecordBadge(number,rect);
+        dc.DrawRoundedRectangle(active?Teal:Brushes.White,active?null:PassiveBadgePen,rect,3.5,3.5);
         if(number!=0){
             var t=MakeText(number.ToString(CultureInfo.InvariantCulture),active?Brushes.White:Passive,10.5,MonoSemi);
             dc.DrawText(t,new(left+(w-t.Width)/2,y+(h-t.Height)/2));
         }
+    }
+    int BadgeAt(Point p){
+        if(window is null||!window.DualRulers)return 0;
+        int active=window.ActiveRuler,passive=3-active;
+        Rect activeRect=active==1?badge1Rect:badge2Rect;
+        Rect passiveRect=passive==1?badge1Rect:badge2Rect;
+        if(!activeRect.IsEmpty&&activeRect.Contains(p))return active;
+        if(!passiveRect.IsEmpty&&passiveRect.Contains(p))return passive;
+        if(!passiveRect.IsEmpty&&Rect.Inflate(passiveRect,2,2).Contains(p))return passive;
+        if(!activeRect.IsEmpty&&Rect.Inflate(activeRect,2,2).Contains(p))return active;
+        return 0;
     }
     static (double Min,double Max) Extrema(DataBlock block,string key,int first,int last) {
         var (min,max)=block.Index[key].Value.Range(first,last);var a=block.Values[key];
@@ -283,7 +308,7 @@ public sealed class TrendPlot:FrameworkElement {
         if(e.ChangedButton!=MouseButton.Middle||window is null||drag!=null||panelDrag!=null)return;
         Focus();rightPress=null;
         var p=e.GetPosition(this);
-        drag=(p.X,window.Lo,window.Span,false,false,MouseButton.Middle);
+        drag=(p.X,window.Lo,window.Span,false,false,MouseButton.Middle,false,window.Cursor);
         CaptureMouse();Cursor=Cursors.ScrollAll;e.Handled=true;
     }
     protected override void OnMouseUp(MouseButtonEventArgs e){
@@ -306,20 +331,42 @@ public sealed class TrendPlot:FrameworkElement {
         e.Handled=true;
     }
     protected override void OnMouseLeftButtonDown(MouseButtonEventArgs e){
-        if(window is null||drag!=null||panelDrag!=null)return;Focus();rightPress=null;var p=e.GetPosition(this);
-        if(PanelMoved is not null&&panels.Length>0&&p.X<Left&& p.Y-PanelAt(p.Y)*((ActualHeight-24)/panels.Length)<25){panelDrag=(panels[PanelAt(p.Y)].Panel,p);CaptureMouse();dragScrolling.Start();Cursor=Cursors.SizeNS;e.Handled=true;return;}
+        if(!BeginLeftPress(e.GetPosition(this)))return;
+        CaptureMouse();e.Handled=true;
+    }
+    bool BeginLeftPress(Point p){
+        if(window is null||drag!=null||panelDrag!=null)return false;
+        Focus();rightPress=null;
+        int badge=BadgeAt(p);
+        if(badge!=0){
+            if(window.ActiveRuler!=badge)RequestRuler(badge);
+            drag=(p.X,window.Lo,window.Span,true,false,MouseButton.Left,true,window.Cursor);
+            Cursor=Cursors.SizeWE;
+            return true;
+        }
+        if(PanelMoved is not null&&panels.Length>0&&p.X<Left&& p.Y-PanelAt(p.Y)*((ActualHeight-24)/panels.Length)<25){panelDrag=(panels[PanelAt(p.Y)].Panel,p);dragScrolling.Start();Cursor=Cursors.SizeNS;return true;}
         bool marker=p.Y<=38||(window.Contains(window.Cursor)&&Math.Abs(p.X-Pixel(window.Cursor))<=12);
-        drag=(p.X,window.Lo,window.Span,marker,false,MouseButton.Left);CaptureMouse();Cursor=marker?Cursors.SizeWE:Cursors.ScrollAll;
-        if(marker){window.Move(At(p.X));Refresh();}e.Handled=true;
+        drag=(p.X,window.Lo,window.Span,marker,false,MouseButton.Left,false,window.Cursor);Cursor=marker?Cursors.SizeWE:Cursors.ScrollAll;
+        if(marker){window.Move(At(p.X));Refresh();}
+        return true;
     }
     protected override void OnMouseMove(MouseEventArgs e)=>ApplyDragMove(e.GetPosition(this).X);
     void ApplyDragMove(double x){
         if(window is null ||drag is not {} d)return;
         if(d.Marker){
-            double before=window.Cursor;
-            window.Move(At(x));
-            if(window.Cursor==before)return;
-            RefreshCoalesced();
+            if(d.FromBadge){
+                if(!d.Moved&&Math.Abs(d.Start-x)<=3)return;
+                d.Moved=true;drag=d;
+                double before=window.Cursor;
+                window.Move(d.StartCursor+(x-d.Start)*d.Span/SpanPixels);
+                if(window.Cursor==before)return;
+                RefreshCoalesced();
+            }else{
+                double before=window.Cursor;
+                window.Move(At(x));
+                if(window.Cursor==before)return;
+                RefreshCoalesced();
+            }
         }else {
             if(d.Button==MouseButton.Middle||Math.Abs(d.Start-x)>3){d.Moved=true;drag=d;}
             if(!d.Moved)return;
@@ -329,7 +376,20 @@ public sealed class TrendPlot:FrameworkElement {
             RefreshCoalesced();
         }
     }
-    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e){if(panelDrag is {} pd){var at=e.GetPosition(this);panelDrag=null;dragScrolling.Stop();ReleaseMouseCapture();if(Math.Abs(at.Y-pd.Start.Y)>=SystemParameters.MinimumVerticalDragDistance&&panels.Length>0)PanelMoved?.Invoke(pd.Panel,panels[PanelAt(at.Y)].Panel);e.Handled=true;return;}if(window is null||drag is not {} d||d.Button!=MouseButton.Left)return;var x=e.GetPosition(this).X;if(d.Marker||(!d.Moved&&Math.Abs(d.Start-x)<=3&&x>=Left&&x<=ActualWidth-Right))window.Move(At(x));drag=null;ReleaseMouseCapture();Cursor=Cursors.Hand;Refresh();e.Handled=true;}
+    protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e){
+        if(EndLeftRelease(e.GetPosition(this))){ReleaseMouseCapture();e.Handled=true;}
+    }
+    bool EndLeftRelease(Point at){
+        if(panelDrag is {} pd){panelDrag=null;dragScrolling.Stop();if(Math.Abs(at.Y-pd.Start.Y)>=SystemParameters.MinimumVerticalDragDistance&&panels.Length>0)PanelMoved?.Invoke(pd.Panel,panels[PanelAt(at.Y)].Panel);return true;}
+        if(window is null||drag is not {} d||d.Button!=MouseButton.Left)return false;
+        var x=at.X;
+        if(d.FromBadge){
+            if(d.Moved)window.Move(d.StartCursor+(x-d.Start)*d.Span/SpanPixels);
+        }else if(d.Marker||(!d.Moved&&Math.Abs(d.Start-x)<=3&&x>=Left&&x<=ActualWidth-Right)){
+            window.Move(At(x));
+        }
+        drag=null;Cursor=Cursors.Hand;Refresh();return true;
+    }
     protected override void OnLostMouseCapture(MouseEventArgs e){drag=null;panelDrag=null;rightPress=null;dragScrolling.Stop();Cursor=Cursors.Hand;base.OnLostMouseCapture(e);}
     protected override void OnKeyDown(KeyEventArgs e){
         if(window is not null&&Keyboard.Modifiers==ModifierKeys.None){

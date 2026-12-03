@@ -5,7 +5,7 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
     <StartupObject>Imts.Desktop.DesktopEntry</StartupObject>
-    <Version>2.0.5</Version>
+    <Version>2.0.6</Version>
     <Product>IMTS 磁驱日志分析器</Product>
     <AssemblyName>IMTS.LogWorkbench</AssemblyName>
     <UseWPF>true</UseWPF>

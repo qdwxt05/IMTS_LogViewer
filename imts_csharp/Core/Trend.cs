@@ -100,10 +100,11 @@ public sealed class TrendWindow {
     public bool Contains(double position)=>position>=Lo&&position<=Hi;
     public void Set(double lo,double span)=>SetCore(lo,span,1);
     public void SetSamples(long first,long last)=>SetCore(first-(first==last?.25:0),Math.Max(.5,last-first),.5);
-    void SetCore(double lo,double span,double minSpan){span=Math.Clamp(span,minSpan,Last-First);Lo=Math.Clamp(lo,First,Last-span);Hi=Lo+span;if(!DualRulers)Move(Cursor);}
+    double ClampToViewport(double sx){double min=Math.Max(First,Lo),max=Math.Min(LastSample,Hi);return min<=max?Math.Clamp(sx,min,max):Math.Clamp(sx,First,LastSample);}
+    void SetCore(double lo,double span,double minSpan){span=Math.Clamp(span,minSpan,Last-First);Lo=Math.Clamp(lo,First,Last-span);Hi=Lo+span;ruler1=ClampToViewport(ruler1);ruler2=ClampToViewport(ruler2);}
     public void Scroll(double sx){ if(sx<Lo)Set(sx,Span);else if(sx>Hi)Set(sx-Span,Span);Move(sx); }
     public void Move(double sx){
-        sx=DualRulers?Math.Clamp(sx,First,LastSample):Math.Clamp(sx,Lo,Hi);
+        sx=ClampToViewport(sx);
         if(ActiveRuler==1)ruler1=sx;else ruler2=sx;
     }
     double LastSample{get;}
