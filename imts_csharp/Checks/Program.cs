@@ -1,7 +1,23 @@
 using Imts;
 
 static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
+static void CheckTraceIndex(){
+    var rawTrace=Enumerable.Range(0,180).Select(i=>(double)i).ToArray();
+    rawTrace[42]=-900;rawTrace[83]=900;rawTrace[89]=double.NaN;
+    var index=new TraceIndex(rawTrace);
+    Check(index.Range(2,122)==(42,83)&&index.Runs.SequenceEqual(new[]{(0,88),(90,179)}),"indexed extrema and real gap");
+    for(int count=32;count<=rawTrace.Length;count*=2)for(int first=0;first+count<=rawTrace.Length;first+=count){
+        var finite=Enumerable.Range(first,count).Where(i=>double.IsFinite(rawTrace[i])).ToArray();
+        Check(index.Range(first,first+count-1)==(finite.MinBy(i=>rawTrace[i]),finite.MaxBy(i=>rawTrace[i])),"aligned bucket keeps exact extrema");
+    }
+    var flatWithGap=new TraceIndex([7,7,double.NaN,7]);
+    Check(flatWithGap.IsConstant&&flatWithGap.Runs.SequenceEqual(new[]{(0,1),(3,3)})&&!index.IsConstant&&!new TraceIndex([double.NaN]).IsConstant,
+        "constant fast path distinguishes finite plateaus, real gaps, spikes and missing data");
+    Check(new TraceIndex(Enumerable.Repeat(double.NaN,64).ToArray()).Range(0,63)==(-1,-1),"aligned missing bucket stays missing");
+}
 if (args.Length == 0) throw new ArgumentException("Supply comparison rows as a TSV file.");
+if(args[0]=="--trace-index"){CheckTraceIndex();Console.WriteLine("PASS: trace index extrema, plateaus, singleton runs and gaps");return;}
+if(args[0]=="--device-classification"){DeviceChecks.Run(args.Skip(1).ToArray());return;}
 if(args[0]=="--dual-rulers"){
     var dual=new TrendWindow(0,100,0,dualRulers:true);
     Check(dual.DualRulers&&dual.ActiveRuler==1&&dual.Cursor==0&&dual.PassiveCursor==100,"distinct ruler defaults");
@@ -37,10 +53,10 @@ if(args[0]=="--raw-names"){
     Check(Layout.Fields.All(f=>SignalDirectory.Raw(f).DisplayName==f.Name),"all raw fields keep their complete original identifier");
     var mover=SignalDirectory.Resolve("mover/3/nCuPos")!;
     var station=SignalDirectory.Resolve("station/2/nStationID")!;
-    Check(mover.DisplayName=="nCuPos"&&mover.DisplayLabel=="nCuPos [ID 3]"&&station.DisplayName=="nStationID","dynamic devices use the original member without pretending to be a fixed slot");
-    var io=new SignalScan([],[[2],[2],[],[],[],[]]);
-    var group=SignalDirectory.Inspect(io,[],"入口").First();
-    Check(group.Signals.Where(s=>s.Key.EndsWith("/nStep")).Select(s=>s.DisplayName).SequenceEqual(new[]{"entry0_nStep","entry1_nStep"}),"duplicate IDs retain distinct original slot names");
+    Check(mover.DisplayName=="nCuPos"&&mover.DisplayLabel=="动子3 · nCuPos"&&station.DisplayName=="nStationID","dynamic devices use the original member without pretending to be a fixed slot");
+    var io=SignalDirectory.Resolve("entry/2/nStep")!;
+    var separate=SignalDirectory.Resolve("entry/2/slot1/nStep")!;
+    Check(io.DisplayName=="nStep"&&io.SlotHint==""&&separate.DisplayName=="nStep"&&separate.SlotHint==" · 槽1","conflicts retain original member names with separate slot hint");
     Check(SignalDirectory.Resolve("entry0_nStep")!.Label=="entry0_nStep","existing CSV label stays unchanged");
     Console.WriteLine("PASS: all raw field names, dynamic device members and duplicate ID slot names");return;
 }
@@ -105,10 +121,7 @@ var range = new TrendWindow(0, 1500, 900);
 range.Zoom(.4,.68); Check(Math.Abs(range.Lo-192)<1e-6 && Math.Abs(range.Span-1020)<1e-6,"wheel anchor");
 range.Set(345,range.Span); Check(range.Cursor==900,"pan preserves cursor");
 range.Move(840); Check(range.Lo==345 && range.Cursor==840,"cursor does not pan");
-var rawTrace=Enumerable.Range(0,180).Select(i=>(double)i).ToArray();
-rawTrace[42]=-900;rawTrace[83]=900;rawTrace[89]=double.NaN;
-var index=new TraceIndex(rawTrace);
-Check(index.Range(2,122)==(42,83)&&index.Runs.SequenceEqual(new[]{(0,88),(90,179)}),"indexed extrema and real gap");
+CheckTraceIndex();
 var lines = File.ReadAllLines(args[0]);
 foreach (var line in lines) {
     var x = line.Split('\t'); var c = LogCatalog.Open(x[0]);
@@ -123,7 +136,7 @@ foreach (var line in lines) {
     var hit = view.Find(view.Hi);
     Check(hit is not null && hit.Row==x[7].Split(':')[1].ToInt() && hit.Sequence==x[7].Split(':')[2].ToInt() && hit.Name==x[7].Split(':')[0], "source row / sequence at end");
     if(x[0].EndsWith("log_4.txt",StringComparison.OrdinalIgnoreCase)) {
-        Check(view.Snapshot&&view.Hi==0&&SignalDirectory.Build(c,Path.GetFileName(x[0])).Any(s=>s.Label.Contains("入口 0")&&s.Field.Name.EndsWith("nImportID")),"terminal snapshot and active slot 0 retained");
+        Check(view.Snapshot&&view.Hi==0&&SignalDirectory.Build(c,Path.GetFileName(x[0])).Any(s=>s.Category=="入口0"&&s.Field.Name.EndsWith("nImportID")),"terminal snapshot and active slot 0 retained");
         var temp=Path.Combine(Path.GetTempPath(),$"imts-check-{Guid.NewGuid():N}.csv");
         try {
             Check(view.WriteCsv(temp,new[]{sig},-2,0)==3,"window CSV exact sample count");

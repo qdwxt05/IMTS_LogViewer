@@ -8,9 +8,6 @@ using System.Windows.Media;
 namespace Imts.Desktop;
 
 public partial class TimeWheelPicker : UserControl {
-    static readonly Brush SelectedBackground=new SolidColorBrush(Color.FromRgb(238,241,255));
-    static readonly Brush SelectedText=new SolidColorBrush(Color.FromRgb(0,81,217));
-    static readonly Brush OtherText=new SolidColorBrush(Color.FromRgb(91,101,115));
     static readonly string[] Units=["时","分","秒"];
     readonly int[] values=new int[3];
     readonly Button[,] options=new Button[3,7];
@@ -31,8 +28,8 @@ public partial class TimeWheelPicker : UserControl {
             for(int row=0;row<7;row++){
                 int offset=row-3;
                 var button=new Button{FontSize=16,Margin=new Thickness(0,1,0,1),Padding=new Thickness(0,3,0,3),
-                    Background=offset==0?SelectedBackground:Brushes.Transparent,
-                    Foreground=offset==0?SelectedText:OtherText,BorderBrush=Brushes.Transparent};
+                    Background=offset==0?(Brush)FindResource("AccentSoft"):Brushes.Transparent,
+                    Foreground=(Brush)FindResource(offset==0?"Accent":"Muted"),BorderBrush=Brushes.Transparent};
                 button.Click+=(_,_)=>{Shift(c,offset);options[c,3].Focus();};
                 options[c,row]=button;wheel.Children.Add(button);
             }

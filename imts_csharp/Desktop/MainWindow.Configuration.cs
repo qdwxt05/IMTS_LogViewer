@@ -74,15 +74,17 @@ public partial class MainWindow {
         return (new(2,result.ToArray(),target,false,363,.45,320,164,true),ignored);
     }
     void ApplyConfiguration(DisplayConfig state){
+        static string? LineGroup(string? name)=>name switch{
+            "线体 1" or "线体 1 PDO" or "线体0"=>"线体0",
+            "线体 2" or "线体 2 PDO" or "线体1"=>"线体1",
+            _=>null
+        };
         var rebuilt=state.Panels.Select(saved=>{
-            string? group=saved.Group;
-            if(group is null)group=saved.Name switch{
-                "线体 1" or "线体 1 PDO"=>"线体 1 PDO",
-                "线体 2" or "线体 2 PDO"=>"线体 2 PDO",
-                "动子" or "工位" or "入口" or "出口" or "线体与通讯" or "系统"=>saved.Name,
-                _=>null
-            };
-            var panel=new MonitorPanel(saved.Name,group);
+            string? line=LineGroup(saved.Group??saved.Name);
+            string? group=line??saved.Group??(saved.Name is "动子" or "工位" or "入口" or "出口" or "线体与通讯" or "系统"?saved.Name:null);
+            // Rename the old stock panels, never a user-defined panel title or its saved channels.
+            string name=line is not null&&LineGroup(saved.Name)==line?line:saved.Name;
+            var panel=new MonitorPanel(name,group);
             foreach(var m in saved.Channels)if(SignalDirectory.Resolve(m.Key) is {} s&&panel.Add(s)){
                 panel.Items[^1].Shown=m.Shown;panel.Items[^1].SetColor(ValidColor(m.Color));
             }
@@ -112,7 +114,7 @@ public partial class MainWindow {
     async void RestoreConfig(object s,RoutedEventArgs e){
         if(busy)return;var dialog=new OpenFileDialog{Title="恢复显示配置（支持 Python V2.0.0）",Filter="JSON 文件|*.json"};if(dialog.ShowDialog(this)!=true)return;
         try{var (state,ignored)=ReadConfiguration(dialog.FileName);ApplyConfiguration(state);SaveConfiguration();
-            if(catalog is {} current){var token=StartTask("正在应用显示配置…");try{await ReadSource(current,SelectedSource,token,false,SelectedPiece);InvalidateInspection();}finally{FinishTask(token);}}
+            if(catalog is {} current){var token=StartTask("正在应用显示配置…");try{await ReadSource(current,SelectedSource,token,false,SelectedPiece,SelectedSegment);InvalidateInspection();}finally{FinishTask(token);}}
             Status.Text=ignored>0?$"配置已恢复，有 {ignored} 项旧变量无法映射。":"显示配置已恢复。";
         }catch(OperationCanceledException){}catch(Exception ex){Status.Text=$"恢复失败：{ex.Message}";}
     }

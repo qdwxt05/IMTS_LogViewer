@@ -4,18 +4,30 @@ using System.Globalization;
 using System.Text;
 namespace Imts;
 
-public record BindingSlot(Field Id, Field Value,int PresenceOffset=0,int PresenceLength=0);
-public record Signal(string Key,string Label,string Category,Field Field,short? DeviceId=null,BindingSlot[]? Slots=null) {
-    // Virtual mover/station channels follow an ID across slots. Their original
-    // member name must not imply that samples come from the first binding slot.
-    public string DisplayName=>DeviceId.HasValue&&(Key.StartsWith("mover/",StringComparison.Ordinal)||
-        Key.StartsWith("station/",StringComparison.Ordinal))?Key[(Key.LastIndexOf('/')+1)..]:Field.Name;
-    public string DisplayLabel=>DeviceId is short id?$"{DisplayName} [ID {id}]":DisplayName;
+public record BindingSlot(Field Id,Field Value,int PresenceOffset=0,int PresenceLength=0,int SkipByte=-1) {
+    internal static bool HasPayload(ReadOnlySpan<byte> row,int offset,int length,int skipByte){
+        var bytes=row.Slice(offset,length);
+        return skipByte<0?bytes.ContainsAnyExcept((byte)0):bytes[..skipByte].ContainsAnyExcept((byte)0)||bytes[(skipByte+1)..].ContainsAnyExcept((byte)0);
+    }
+    internal bool Matches(ReadOnlySpan<byte> row,short? id)=>Id.Read(row)==id&&
+        (PresenceLength==0||HasPayload(row,PresenceOffset,PresenceLength,SkipByte));
+}
+public record Signal(string Key,string Label,string Category,Field Field,short? DeviceId=null,BindingSlot[]? Slots=null,bool RequireAgreement=false) {
+    public string DisplayName=>DeviceId.HasValue&&Slots is not null?Key[(Key.LastIndexOf('/')+1)..]:Field.Name;
+    public string SlotHint {
+        get {int p=Key.IndexOf("/slot",StringComparison.Ordinal);return p<0||p+6>=Key.Length||Key[p+6]!='/'?"":$" · 槽{Key[p+5]}";}
+    }
+    public string DisplayLabel=>DeviceId.HasValue?$"{Category} · {DisplayName}{SlotHint}":DisplayName;
     internal double Read(ReadOnlySpan<byte> row) {
         if(Slots is null)return Field.Read(row);
-        foreach(var slot in Slots)if(slot.Id.Read(row)==DeviceId&&
-            (slot.PresenceLength==0||row.Slice(slot.PresenceOffset,slot.PresenceLength).ContainsAnyExcept((byte)0)))return slot.Value.Read(row);
-        return double.NaN;
+        double value=double.NaN;
+        foreach(var slot in Slots)if(slot.Matches(row,DeviceId)){
+            double next=slot.Value.Read(row);
+            if(!RequireAgreement)return next;
+            if(!double.IsNaN(value)&&!value.Equals(next))return double.NaN;
+            value=next;
+        }
+        return value;
     }
 }
 public sealed class MonitorItem(Signal signal,int color):INotifyPropertyChanged {
@@ -111,12 +123,12 @@ public sealed partial class DataView {
     public DataBlock[] Blocks{get;private init;}=[];
     public long Lo=>Blocks.Length==0?0:Blocks.Min(b=>b.Start);
     public long Hi=>Blocks.Length==0?1:Blocks.Max(b=>b.End);
-    public static Piece[] Source(LogCatalog c,string? name,int? pieceId=null) {
-        var pieces=c.Pieces.Where(p=>p.Valid&&(pieceId.HasValue?p.Id==pieceId:name is null?!p.Snapshot:p.Name.Equals(name,StringComparison.OrdinalIgnoreCase))).ToArray();
+    public static Piece[] Source(LogCatalog c,string? name,int? pieceId=null,string? segment=null) {
+        var pieces=c.Pieces.Where(p=>p.Valid&&(segment is null||!p.Snapshot&&p.Group==segment)&&(pieceId.HasValue?p.Id==pieceId:name is null?!p.Snapshot:p.Name.Equals(name,StringComparison.OrdinalIgnoreCase))).ToArray();
         return pieces.Length>0 && pieces[0].Snapshot?[pieces.MaxBy(p=>p.Last)!]:pieces;
     }
-    public static DataView Build(LogCatalog c,string? name,IEnumerable<Signal> requested,CancellationToken token=default,int? pieceId=null,DataView? reuse=null,bool compactConstants=false) {
-        var fields=requested.DistinctBy(s=>s.Key).ToArray();var pieces=Source(c,name,pieceId); var snapshot=pieces.Length>0&&pieces[0].Snapshot;
+    public static DataView Build(LogCatalog c,string? name,IEnumerable<Signal> requested,CancellationToken token=default,int? pieceId=null,DataView? reuse=null,bool compactConstants=false,string? segment=null) {
+        var fields=requested.DistinctBy(s=>s.Key).ToArray();var pieces=Source(c,name,pieceId,segment); var snapshot=pieces.Length>0&&pieces[0].Snapshot;
         long epoch=pieces.Length==0||snapshot?0:pieces.Min(p=>(long)p.OriginTime)*1000;
         string? previous=null; byte[] data=[]; List<DataBlock> blocks=[]; Dictionary<string,long> origins=[]; long next=0;
         var cached=reuse?.Blocks.ToDictionary(b=>b.Piece.Id);
@@ -187,7 +199,7 @@ public sealed partial class DataView {
         using var stream=new FileStream(path,FileMode.CreateNew,FileAccess.Write,FileShare.None);
         using var writer=new StreamWriter(stream,new UTF8Encoding(true));
         void Line(IEnumerable<string> values)=>writer.WriteLine(string.Join(',',values.Select(s=>s.IndexOfAny([',','"','\r','\n'])<0?s:"\""+s.Replace("\"","\"\"")+"\"")));
-        Line(new[]{"文件名","物理行号","PLC本地秒时间","nMs(原始)","nSeq","连续段",Period.HasValue?Snapshot?"相对末行毫秒":"段内估算毫秒":"段内采样序数","文件片段"}.Concat(signals.Select(s=>$"{s.Label} ({s.Field.Name})")));
+        Line(new[]{"文件名","物理行号","PLC本地秒时间","nMs(原始)","nSeq","连续段",Period.HasValue?Snapshot?"相对末行毫秒":"段内估算毫秒":"段内采样序数","文件片段"}.Concat(signals.Select(s=>s.DeviceId.HasValue||s.Label==s.Field.Name?s.DisplayLabel:$"{s.Label} ({s.Field.Name})")));
         foreach(var b in Blocks) {
             var (first,last)=Slice(b,lo,hi);var p=b.Piece;
             for(int i=first;i<=last;i++) {

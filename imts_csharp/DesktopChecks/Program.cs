@@ -84,6 +84,14 @@ static class Smoke {
             dual.Set(data.Hi-300,300);
             var visible=RulerLines();
             Check(visible.Length==1&&!visible[0].Dashed&&dual.PassiveCursor==data.Lo,"offscreen passive ruler is not drawn and keeps its position");
+            var sig=SignalDirectory.Resolve("entry0_nStep")!;
+            var multi=DataView.Build(LogCatalog.Open(folder.FullName,20),null,[sig]);
+            var panels=new[]{new MonitorPanel("上图"),new MonitorPanel("下图")};foreach(var panel in panels)panel.Add(sig);
+            dual.Set(dual.First,dual.Last-dual.First);plot.Set(multi,dual,panels);
+            var drawing=new DrawingGroup();using(var dc=drawing.Open())typeof(TrendPlot).GetMethod("DrawWaveforms",BindingFlags.Instance|BindingFlags.NonPublic)!.Invoke(plot,[dc,multi,dual]);
+            using(var dc=drawing.Open())draws.Invoke(plot,[dc,multi,dual]);
+            var strokes=drawing.Children.OfType<GeometryDrawing>().Select(d=>d.Geometry).OfType<LineGeometry>().ToArray();
+            Check(strokes.Length==2&&strokes.All(l=>l.StartPoint.Y<40&&l.EndPoint.Y>140),"each ruler is one stroke across both panels and their gutter");
             Console.WriteLine("PASS: solid/dashed switch, selected-only keyboard motion, and offscreen marker visibility");
             Console.WriteLine("PASS: immediate date, typed time, wheel confirmation, midnight correction, invalid input and viewport sync");
             return 0;
@@ -148,6 +156,10 @@ static class Smoke {
     [STAThread] public static int Main(string[] args){
         SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
         var app=new App();app.InitializeComponent();app.ShutdownMode=ShutdownMode.OnExplicitShutdown;
+        if(args[0]=="--classified-workspace"){try{return ClassifiedWorkspace(args[1]);}finally{app.Shutdown();}}
+        if(args[0]=="--v2-workspace"){try{return WorkspaceV2();}catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{app.Shutdown();}}
+        if(args[0]=="--inspection-perf"){try{return InspectionPerf(args[1]);}finally{app.Shutdown();}}
+        if(args[0]=="--inspection-demo"){try{return InspectionDemo(args[1],args[2],args.Length>3?int.Parse(args[3]):1340);}finally{app.Shutdown();}}
         if(args[0]=="--perf"){try{return Perf(args[1]);}finally{app.Shutdown();}}
         if(args[0]=="--instant-range"){try{return InstantRange();}finally{app.Shutdown();}}
         if(args[0]=="--monitor-drag"){try{return MonitorDragCheck();}finally{app.Shutdown();}}
@@ -239,10 +251,10 @@ static class Smoke {
                 var shown=new Size(plot.ActualWidth,plot.ActualHeight);
                 eventsToggle!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 ArrangeWindow();
-                Check(pane.Visibility==Visibility.Collapsed&&eventsToggle.Content as string=="展开跳变"&&rightPane.ActualWidth==0&&bottomPane.ActualHeight==0&&rightSplitter.Visibility==Visibility.Collapsed&&bottomSplitter.Visibility==Visibility.Collapsed,"collapse hides panel, gaps and splitters");
+                Check(pane.Visibility==Visibility.Collapsed&&window.FindName("ExpandEventsButton") is Button{Visibility:Visibility.Visible}&&rightPane.ActualWidth==0&&bottomPane.ActualHeight==0&&rightSplitter.Visibility==Visibility.Collapsed&&bottomSplitter.Visibility==Visibility.Collapsed,"collapse hides panel, gaps and splitters");
                 Check(right?plot.ActualWidth>shown.Width:plot.ActualHeight>shown.Height,"collapse increases plot area");
                 if(right){ArrangeWindow(1210);Check(rightPane.ActualWidth==0,"resizing cannot reopen a collapsed right dock");ArrangeWindow();}
-                eventsToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                ((Button)window.FindName("ExpandEventsButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 ArrangeWindow();
                 Check(pane.Visibility==Visibility.Visible&&eventsToggle.Content as string=="收起跳变"&&Grid.GetColumn(pane)==(right?2:0)&&Grid.GetRow(pane)==(right?0:2)&&ReferenceEquals(events.ItemsSource,result)&&Math.Abs((right?plot.ActualWidth-shown.Width:plot.ActualHeight-shown.Height))<.01,"expand restores dock, size and results");
             }
@@ -264,14 +276,14 @@ static class Smoke {
             model[0].SetAll(false);model[1].SetAll(false);
             Check(cells.First.Text==before&&cells.Second.Text==secondBefore,"readout still present even when no curve is visible");
             model[0].SetAll(true);model[1].SetAll(true);real.Shown=false;
-            var categories=(ComboBox)window.FindName("CategoryPicker");categories.SelectedItem="线体 1 · PDO 位置";
+            var categories=(ComboBox)window.FindName("CategoryPicker");categories.SelectedItem="线体0";
             var directory=(ListBox)window.FindName("DirectoryList");
             var getSignals=Method("DirectorySignals");
             var all=(Signal[])getSignals.Invoke(window,["category"])!;
             Check(all.Length>4,"fixture has a real PDO bank");
             directory.SelectedItems.Add(directory.Items[1]);directory.SelectedItems.Add(directory.Items[3]);
             Check(((Signal[])getSignals.Invoke(window,["selected"])!).Length==2,"multiple selected results independent of category size");
-            var search=(TextBox)window.FindName("SearchBox");search.Text=all[0].Field.Name;
+            var search=(TextBox)window.FindName("SearchBox");search.Text=real.Signal.Key;
             var page=(Signal[])getSignals.Invoke(window,["page"])!;
             Check(page.Length==1&&((Signal[])getSignals.Invoke(window,["category"])!).Length==all.Length,"page obeys filter; whole category ignores filter");
             var target=(ComboBox)window.FindName("PanelPicker");target.SelectedItem=model[1];
@@ -280,7 +292,7 @@ static class Smoke {
             Check(model[1].Items.Count==originalSecond+all.Length&&model[0].Items.Contains(real),"whole category adds to target only");
             target.SelectedItem=model[0];
             Wait((Task)add.Invoke(window,new object[]{page})!);
-            Check(model[0].Items.Count==n+1,"current page deduplicates and leaves hidden state alone");
+            Check(model[0].Items.Count==n+1&&!real.Shown,"current page deduplicates and leaves hidden state alone");
             var memberLists=(Dictionary<MonitorPanel,ListBox>)GetField("memberLists");
             memberLists[model[0]].SelectedItems.Add(memberLists[model[0]].Items[0]);
             Method("RemoveSelected").Invoke(window,[model[0]]);
@@ -288,7 +300,7 @@ static class Smoke {
             Check(((DataGrid)window.FindName("Segments")).Items.Count>1,"overview populated from sample");
             Check(window.Icon is not null,"WPF window icon embedded");
             var status=(TextBlock)window.FindName("Status");
-            Check(((DockPanel)status.Parent).Children.Count==1,"status bar has no permanent gesture instructions");
+            Check(((DockPanel)status.Parent).Children.OfType<TextBlock>().All(t=>t==status||t==window.FindName("PathHint")),"status bar has no permanent gesture instructions");
             Check(!((TextBlock)window.FindName("OverviewSummary")).Text.Contains("双击"),"overview summary only shows data");
             dockToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var directoryRow=(RowDefinition)window.FindName("DirectoryRow");
@@ -296,14 +308,14 @@ static class Smoke {
             directoryRow.Height=new(3,GridUnitType.Star);
             monitorRow.Height=new(2,GridUnitType.Star);
             var directoryToggle=(Button?)window.FindName("DirectoryToggleButton");
-            Check(directoryToggle?.Content as string=="收起","variable directory toggle is visible and starts expanded");
+            Check(directoryToggle?.Content as string=="收起 ⌃","variable directory toggle is visible and starts expanded");
             var directoryBody=(FrameworkElement)window.FindName("DirectoryBody");
             var directorySplitter=(GridSplitter)window.FindName("DirectorySplitter");
             ArrangeWindow();
             var expandedMonitorHeight=monitorRow.ActualHeight;
             directoryToggle!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ArrangeWindow();
-            Check(directoryToggle.Content as string=="展开"&&directoryBody.Visibility==Visibility.Collapsed&&directorySplitter.Visibility==Visibility.Collapsed&&directoryRow.ActualHeight==0&&monitorRow.ActualHeight>expandedMonitorHeight,"collapse gives directory space to the monitor");
+            Check(directoryToggle.Content as string=="展开 ⌄"&&directoryBody.Visibility==Visibility.Collapsed&&directorySplitter.Visibility==Visibility.Collapsed&&directoryRow.ActualHeight==0&&monitorRow.ActualHeight>expandedMonitorHeight,"collapse gives directory space to the monitor");
             rightPane.Width=new(283);
             eventsToggle!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ArrangeWindow();
@@ -321,7 +333,7 @@ static class Smoke {
             eventsToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             directoryToggle.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ArrangeWindow();
-            Check(directoryToggle.Content as string=="收起"&&directoryBody.Visibility==Visibility.Visible&&directorySplitter.Visibility==Visibility.Visible&&Math.Abs(monitorRow.ActualHeight-expandedMonitorHeight)<1e-6&&search.Text==currentSearch,"expand restores split and search");
+            Check(directoryToggle.Content as string=="收起 ⌃"&&directoryBody.Visibility==Visibility.Visible&&directorySplitter.Visibility==Visibility.Visible&&Math.Abs(monitorRow.ActualHeight-expandedMonitorHeight)<1e-6&&search.Text==currentSearch,"expand restores split and search");
             var legacy=Path.GetFullPath(Path.Combine("发布","V2.0.0","IMTS_配置备份_卷绕预热入口PDO.json"));
             if(File.Exists(legacy)){
                 var imported=new MainWindow(legacy);
@@ -337,7 +349,7 @@ static class Smoke {
             var migrated=new MainWindow(v103);
             try{
                 var migratedPanels=(ObservableCollection<MonitorPanel>)Field("panels").GetValue(migrated)!;
-                Check(migratedPanels[0].Group=="线体 1 PDO"&&!migratedPanels[0].Items[0].Shown&&migratedPanels[1].Group is null&&
+                Check(migratedPanels[0].Group=="线体0"&&migratedPanels[0].Name=="线体0"&&!migratedPanels[0].Items[0].Shown&&migratedPanels[1].Group is null&&
                     migratedPanels[1].Items[0].Signal.Key=="entry0_nStep"&&migratedPanels[1].Items[0].CustomColor=="#123456",
                     "older config does not move or reveal existing channels");
             }finally{migrated.Close();}
@@ -351,6 +363,7 @@ static class Smoke {
             groupNav.IsChecked=true;
             var groupPicker=(ComboBox)window.FindName("InspectionPicker");
             var groupList=(DataGrid)window.FindName("InspectionList");
+            var charts=(ComboBox)window.FindName("InspectionChartPicker");
             void Choose(string category){groupPicker.SelectedItem=category;Wait((Task)Method("LoadInspection").Invoke(window,null)!);}
             object Prop(object row,string name)=>row.GetType().GetProperty(name)!.GetValue(row)!;
             bool Shown(object row)=>(bool)Prop(row,"Shown");
@@ -358,9 +371,9 @@ static class Smoke {
             string State(object row)=>(string)Prop(row,"State");
             Check(((FrameworkElement)window.FindName("TrendPage")).Visibility==Visibility.Collapsed&&
                 ((FrameworkElement)window.FindName("GroupPage")).Visibility==Visibility.Visible,"inspection is a separate page");
-            foreach(string line in new[]{"线体 1 PDO","线体 2 PDO"}){
+            foreach(string line in new[]{"线体0","线体1"}){
                 Choose(line);
-                Check(groupList.Items.Count==30&&groupList.Items.Cast<object>().Where(Shown).Select(Key).Select(k=>k[^2..]).SequenceEqual(new[]{"00","01","02","03"}),"each PDO group exposes all 30 slots and checks only the first four");
+                Check(charts.Items.Count==1&&groupList.Items.Count==31&&groupList.Items.Cast<object>().Single(Shown) is {} shown&&Key(shown).EndsWith("pdo00"),"each line offers a single variable table with one PDO selected by default");
                 Check(groupList.Items.Cast<object>().All(r=>(string)Prop(r,"Label")==Key(r)),"grouped PDO shows complete original identifiers");
                 Check(groupList.Items.Cast<object>().All(r=>State(r) is "有数据" or "全零"),"unchecked PDO still reports sample state");
             }
@@ -373,40 +386,31 @@ static class Smoke {
             var groupBounds=groupData.VisibleCalendarRange(groupedRange.Lo,groupedRange.Hi)!.Value;
             Check(groupedStart.SelectedDate==groupBounds.First.Date&&((TimeWheelPicker)groupedTimeline.FindName("StartTime")).Text==groupBounds.First.ToString("HH:mm:ss",System.Globalization.CultureInfo.InvariantCulture),"grouped timeline follows its own viewport");
             void CheckDefaultId(){
-                var ids=System.Windows.Data.CollectionViewSource.GetDefaultView(groupList.ItemsSource).Groups!.Cast<System.Windows.Data.CollectionViewGroup>().ToArray();
-                Check(ids.Length>1,"device-specific headers plus raw slots");
-                Check(ids.Count(section=>section.Items.Cast<object>().Any(Shown))==1,"only one device section selected by default");
-                Check(ids.First(section=>section.Items.Cast<object>().Any(Shown)).Items.Cast<object>().All(Shown),"default device section is fully selected");
+                Check(charts.Items.Count>0&&groupList.Items.Count>0&&groupList.Items.Groups is null,"one flat variable table, other observed IDs selectable");
+                Check(groupList.Items.Cast<object>().All(Shown),"default device chart is fully selected");
             }
             Choose("入口");
-            Check(System.Windows.Data.CollectionViewSource.GetDefaultView(groupList.ItemsSource).Groups is {Count:>1},"entry rows grouped with ID sections");
-            Check(groupList.Items.Cast<object>().Any(r=>(string)Prop(r,"Label")=="entry0_nStep"),"grouped entry step retains original identifier");
+            Check(groupList.Items.Cast<object>().Any(r=>((string)Prop(r,"Label")).StartsWith("nStep")),"entry step retains original identifier");
             CheckDefaultId();
             Check(groupList.Items.Cast<object>().Any(r=>State(r)=="全零"),"zero-only raw field is not missing");
             var first=groupList.Items[0];var dataState=State(first);
             first.GetType().GetProperty("Shown")!.SetValue(first,false);
             Check(groupList.Items.Contains(first)&&State(first)==dataState&&!Shown(first),"unchecked row remains visible with its existing data state");
             ArrangeWindow();
-            IEnumerable<T> Visuals<T>(DependencyObject element) where T:DependencyObject {
-                if(element is T self)yield return self;
-                for(int i=0;i<VisualTreeHelper.GetChildrenCount(element);i++)
-                    foreach(var child in Visuals<T>(VisualTreeHelper.GetChild(element,i)))yield return child;
-            }
-            var check=Visuals<GroupCheckBox>(groupList).First(box=>box.DataContext is System.Windows.Data.CollectionViewGroup g&&g.Items.Contains(first));
-            Method("InspectionGroupLoaded").Invoke(window,[check,new RoutedEventArgs()]);
+            var check=(GroupCheckBox)window.FindName("InspectionAll");
             var toggleHeader=(IToggleProvider)new CheckBoxAutomationPeer(check).GetPattern(PatternInterface.Toggle)!;
-            Check(check.IsChecked is null,"partially checked subgroup header is indeterminate");
+            Check(check.IsChecked is null,"partially checked table header is indeterminate");
             toggleHeader.Toggle();
             Check(check.IsChecked==true&&Shown(first),"subgroup header selects all on partial state");
             toggleHeader.Toggle();
             Check(check.IsChecked==false&&!Shown(first),"subgroup header clears entire group");
             Choose("动子");
-            var missingRow=groupList.Items.Cast<object>().Single(r=>Key(r)==absent.Key);
-            Check(!Shown(missingRow)&&State(missingRow)=="无有效数据"&&(string)Prop(missingRow,"Value")=="—","configured but absent ID stays listed, unchecked and marked unavailable");
-            string[] allCategories=groupPicker.Items.Cast<string>().ToArray();
-            var scan=(SignalScan)GetField("directoryScan"); var raw=allCategories.SelectMany(category=>SignalDirectory.Inspect(scan,[absent],category)).SelectMany(section=>section.Signals).Where(s=>s.DeviceId is null).Select(s=>s.Key).ToArray();
-            Check(raw.Length==Layout.Fields.Length&&raw.ToHashSet().SetEquals(Layout.Fields.Select(f=>f.Name)),"every defined raw field appears in only one category");
             CheckDefaultId();
+            Check(charts.Items.Cast<InspectionGroup>().All(c=>c.Signals.All(s=>s.Key!=absent.Key)),"configured absent IDs do not create phantom device classes");
+            string[] allCategories=groupPicker.Items.Cast<string>().ToArray();
+            var scan=(SignalScan)GetField("directoryScan");
+            var raw=allCategories.SelectMany(category=>SignalDirectory.Inspect(scan,[],category)).SelectMany(section=>section.Signals).Where(s=>s.DeviceId is null).Select(s=>s.Key).ToArray();
+            Check(raw.Length==raw.Distinct().Count()&&raw.All(k=>k.StartsWith("sys_")||k.StartsWith("comm_")||k.Contains("_pdo")||k.EndsWith("_count")),"only unique line, system and communication variables are exposed as raw");
             Choose("出口");CheckDefaultId();
             Choose("工位");
             CheckDefaultId();
@@ -414,25 +418,134 @@ static class Smoke {
             Check(!Shown(groupList.Items.Cast<object>().Single(r=>Key(r)==Key(first))),"manual checkbox remains independent across class switches");
             Check(model.Select((p,i)=>p.Items.Select(v=>(v.Signal.Key,v.Shown)).SequenceEqual(stateBefore[i])).All(x=>x),"inspection never changes manual plots");
             ((RadioButton)window.FindName("TrendNav")).IsChecked=true;
+            if(args.Length>2){
+                Wait((Task)Method("QueryEvents").Invoke(window,null)!);
+                ArrangeWindow();SaveRender(args[2],1340);
+                if(args.Length>3){ArrangeWindow(980);SaveRender(args[3],980);}
+            }
+            void SaveRender(string filePath,int pixels){
+                var image=new RenderTargetBitmap(pixels,835,96,96,PixelFormats.Pbgra32);image.Render(root);
+                var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(image));using var output=File.Create(filePath);encoder.Save(output);
+            }
             if(args.Length>1){
-                groupNav.IsChecked=true;Choose("动子");
+                groupNav.IsChecked=true;Choose("入口");
                 ArrangeWindow();
                 var bmp=new RenderTargetBitmap(1340,835,96,96,PixelFormats.Pbgra32);bmp.Render(root);
                 var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(bmp));using var file=File.Create(args[1]);png.Save(file);
             }
             var current=(LogCatalog)GetField("catalog");
-            var snapshotPath=current.Pieces.FirstOrDefault(p=>p.Valid&&p.Snapshot)?.Path??Path.GetFullPath(Path.Combine("logs_old","rypd2_11260120","log_4.txt"));
+            var snapshotPath=current.Pieces.FirstOrDefault(p=>p.Valid&&p.Snapshot)?.Path;
             if(File.Exists(snapshotPath)){
                 groupNav.IsChecked=true;
                 Wait((Task)load.Invoke(window,[snapshotPath,null])!);
-                Choose("线体 1 PDO");
-                Check(Field("inspectionView").GetValue(window) is DataView{Snapshot:true} groupView&&groupView.Hi==0&&groupList.Items.Count==30,
+                Choose("线体0");
+                Check(Field("inspectionView").GetValue(window) is DataView{Snapshot:true} groupView&&groupView.Hi==0&&groupList.Items.Count==31&&charts.Items.Count==1,
                     "snapshot refresh replaces previous continuous data and still lists every PDO channel");
                 Console.WriteLine("PASS: snapshot source refresh and all PDO channels");
             }
             VerifyIoIdentity(mapped);
             Console.WriteLine("PASS: real-log WPF, independent grouped inspection and sample states, unchecked ruler values, tri-state group, add scopes, duplicate rejection, cross-panel delete, non-PDO jump lookup, event docking, collapsible events and directory, compact overview, legacy/restart config, icon.");return 0;
         } finally {window.Close();app.Shutdown();if(File.Exists(config))File.Delete(config);if(File.Exists(v103))File.Delete(v103);if(File.Exists(mapped))File.Delete(mapped);Directory.Delete(testDir.FullName); }
+    }
+    static int ClassifiedWorkspace(string path){
+        var w=new MainWindow(null);
+        try {
+            T Named<T>(string name) where T:class => (T)w.FindName(name);
+            Wait((Task)Method("Load").Invoke(w,[path,null])!);
+            var source=Named<ComboBox>("SourcePicker");
+            source.SelectedItem=source.Items.Cast<object>().Single(o=>((string)o.GetType().GetProperty("Caption")!.GetValue(o)!).StartsWith("连续段 R0002"));
+            var stop=System.Diagnostics.Stopwatch.StartNew();
+            while((bool)Field("busy").GetValue(w)!&&stop.Elapsed<TimeSpan.FromSeconds(60)){
+                w.Dispatcher.Invoke(()=>{},DispatcherPriority.Background);Thread.Sleep(10);
+            }
+            var data=(DataView)Field("view").GetValue(w)!;
+            Check(data.Blocks.Sum(b=>b.Piece.Count)==7500&&data.Blocks.All(b=>b.Piece.Group=="R0002"),"source selector isolates real second continuous segment");
+            Named<RadioButton>("GroupNav").IsChecked=true;
+            var kind=Named<ComboBox>("InspectionPicker");var charts=Named<ComboBox>("InspectionChartPicker");var list=Named<DataGrid>("InspectionList");
+            void Choose(string name){kind.SelectedItem=name;Wait((Task)Method("LoadInspection").Invoke(w,null)!);}
+            Choose("线体1");
+            var lineView=(DataView)Field("inspectionView").GetValue(w)!;
+            string Key(object row)=>(string)row.GetType().GetProperty("Key")!.GetValue(row)!;
+            var pdo=list.Items.Cast<object>().Where(r=>Key(r).StartsWith("line3_pdo",StringComparison.Ordinal)).ToArray();
+            Check(charts.Items.Count==1&&pdo.Length==30,"one chart/table offers all PDOs on line 1");
+            var panel=(MonitorPanel)Field("inspectionPanel").GetValue(w)!;
+            foreach(var row in pdo.TakeLast(2))row.GetType().GetProperty("Shown")!.SetValue(row,true);
+            Check(panel.Items.Where(x=>x.Shown).Select(x=>x.Signal.Key).ToHashSet().IsSupersetOf(new[]{"line3_pdo28","line3_pdo29"}),"multiple PDO variables can be plotted together");
+            Choose("入口");
+            Check(charts.Items.Cast<InspectionGroup>().Select(x=>x.Name).SequenceEqual(new[]{"入口0","入口1"}),"only observed entry IDs appear; no slot fallback classes");
+            Check(list.Items.Cast<object>().Count(r=>(string)r.GetType().GetProperty("Label")!.GetValue(r)! == "nStep")==1,"mirrored step shown once under original name");
+            Choose("线体1");
+            Check(ReferenceEquals(lineView,Field("inspectionView").GetValue(w)),"revisiting the line reuses its decoded samples and indexes");
+            source.SelectedIndex=0;
+            stop.Restart();
+            while((bool)Field("busy").GetValue(w)!&&stop.Elapsed<TimeSpan.FromSeconds(60)){
+                w.Dispatcher.Invoke(()=>{},DispatcherPriority.Background);Thread.Sleep(10);
+            }
+            Choose("线体1");
+            Check(Field("inspectionView").GetValue(w) is DataView all&&!ReferenceEquals(lineView,all)&&all.Blocks.Sum(b=>b.Piece.Count)>7500,
+                "changing the source invalidates cached decoded data");
+            Console.WriteLine("PASS: continuous source, line PDO table, multi-select, deduplicated IDs and source-scoped reuse");return 0;
+        } finally {w.Close();}
+    }
+    static int WorkspaceV2(){
+        var folder=Directory.CreateTempSubdirectory("imts-v2-");
+        var w=new MainWindow(null);
+        try {
+            ComboBox Picker(string name)=>(ComboBox)w.FindName(name);
+            var configButton=w.FindName("ConfigButton") as Button;
+            Check(configButton?.ContextMenu?.Items.Count==2,"single configuration menu retains backup and restore");
+            Check(w.FindName("SearchShortcutHint") is TextBlock{Text:"Ctrl+F"},"search shows keyboard hint");
+            Check(w.FindName("ChartCard") is Border,"time controls and plot share a card");
+            var chart=Picker("InspectionChartPicker");
+            Check(chart!=null,"group workspace has a device / PDO chart picker");
+            var path=Path.Combine(folder.FullName,"rec_1.txt"); VerifyIoIdentity(path);
+            Wait((Task)Method("Load").Invoke(w,[path,(int?)4])!);
+            void Ready()=>Wait((Task)Method("LoadInspection").Invoke(w,null)!);
+            var g=(RadioButton)w.FindName("GroupNav");g.IsChecked=true;
+            Picker("InspectionPicker").SelectedItem="入口"; Ready();
+            var list=(DataGrid)w.FindName("InspectionList");
+            void Select(string name){chart!.SelectedItem=chart.Items.Cast<InspectionGroup>().Single(i=>i.Name==name);Ready();}
+            Select("入口2");
+            Check(w.FindName("InspectionRuler1") is RadioButton{IsChecked:true},"first ruler visibly selected by default");
+            var otherWindow=new MainWindow(null);otherWindow.Close();
+            Check(w.FindName("InspectionRuler1") is RadioButton{IsChecked:true}&&w.FindName("Ruler1Selector") is RadioButton{IsChecked:true}&&g.IsChecked==true,"another window cannot clear page or ruler selectors");
+            Check(list.Items.Count>0&&list.Items.Cast<object>().All(r=>((string)r.GetType().GetProperty("Key")!.GetValue(r)!).StartsWith("entry/2/")),"device chart contains only selected ID");
+            var row=list.Items.Cast<object>().Single(r=>(string?)r.GetType().GetProperty("Key")!.GetValue(r)=="entry/2/slot1/nStep");
+            Check((string?)row.GetType().GetProperty("Value1")?.GetValue(row)=="200"&&(string?)row.GetType().GetProperty("Value2")?.GetValue(row)=="220","both rulers read raw duplicate-slot samples");
+            ((RadioButton)w.FindName("InspectionRuler2")).IsChecked=true;
+            var range=(TrendWindow)Field("inspectionRange").GetValue(w)!;
+            Check(range.DualRulers&&range.ActiveRuler==2,"group ruler 2 selected");
+            range.Move(1); Select("入口7");
+            Check(ReferenceEquals(range,Field("inspectionRange").GetValue(w))&&range.Cursor==1,"switching devices keeps the viewport and rulers");
+            Select("入口2");range.Move(0);
+            var events=(DataGrid)w.FindName("EventList");
+            Wait((Task)Method("QueryEvents").Invoke(w,null)!);
+            Check(events.Items.Count>0&&events.Items.Cast<object>().All(x=>((string)x.GetType().GetProperty("Name")!.GetValue(x)!).StartsWith("入口2 · ")),"jump lookup uses only visible signals from the current device chart");
+            var root=(FrameworkElement)w.Content;root.Measure(new(1340,835));root.Arrange(new(0,0,1340,835));root.UpdateLayout();
+            var candidate=events.Items.Cast<object>().First(x=>Convert.ToDouble(x.GetType().GetProperty("X")!.GetValue(x))!=range.Cursor);
+            var gridRow=(DataGridRow)events.ItemContainerGenerator.ContainerFromItem(candidate);
+            var jump=new System.Windows.Input.MouseButtonEventArgs(System.Windows.Input.Mouse.PrimaryDevice,0,System.Windows.Input.MouseButton.Left){RoutedEvent=Control.MouseDoubleClickEvent,Source=gridRow};
+            double fixedRuler=range.PassiveCursor;
+            Method("JumpEvent").Invoke(w,[events,jump]);
+            Check(range.Cursor==Convert.ToDouble(candidate.GetType().GetProperty("X")!.GetValue(candidate))&&range.PassiveCursor==fixedRuler,"jump moves only the selected inspection ruler");
+            using(var keys=new System.Windows.Interop.HwndSource(new System.Windows.Interop.HwndSourceParameters("IMTS device plot keys"){WindowStyle=0})){
+                var plot=(TrendPlot)w.FindName("InspectionPlot");
+                void Key(System.Windows.Input.Key key)=>plot.RaiseEvent(new System.Windows.Input.KeyEventArgs(System.Windows.Input.Keyboard.PrimaryDevice,keys,0,key){RoutedEvent=System.Windows.Input.Keyboard.KeyDownEvent});
+                Key(System.Windows.Input.Key.D1);Check(range.ActiveRuler==1,"digit shortcut selects first inspection ruler");
+                range.Zoom(.5,.5);Key(System.Windows.Input.Key.Home);Check(range.Lo==range.First&&range.Hi==range.Last,"Home restores bounds");
+            }
+            Picker("InspectionPicker").SelectedItem="线体1";Ready();
+            Check(chart!.Items.Count==1&&list.Items.Count==31&&list.Items.Cast<object>().Any(r=>(string?)r.GetType().GetProperty("Key")!.GetValue(r)=="line3_pdo29"),"PDO table includes the last channel");
+            Check(events.Items.Count==0,"switching charts clears old jumps");
+            Wait((Task)Method("QueryEvents").Invoke(w,null)!);Check(events.Items.Count==0,"PDO-only inspection has no digital jumps");
+            var collapse=(Button)w.FindName("EventsToggleButton");var dock=(Button)w.FindName("EventDockButton");var find=(Button)w.FindName("FindEventsButton");
+            Check(collapse.Parent==dock.Parent&&dock.Parent==find.Parent,"all jump actions share a toolbar");
+            collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(w.FindName("ExpandEventsButton") is Button{Visibility:Visibility.Visible},"visible reopen action after collapse");
+            ((RadioButton)w.FindName("OverviewNav")).IsChecked=true;((RadioButton)w.FindName("TrendNav")).IsChecked=true;g.IsChecked=true;Ready();
+            Check(list.Items.Count==31&&chart.SelectedIndex==0,"rapid navigation keeps the selected chart");
+            Console.WriteLine("PASS: device charts, line PDO table, independent dual readings, event toolbar and page switching");return 0;
+        } finally {w.Close();folder.Delete(true);}
     }
     static void VerifyIoIdentity(string path){
         var raw=new byte[4*Layout.Size];
@@ -448,23 +561,89 @@ static class Smoke {
         }
         Set(0,"entry0_nImportID",2);Set(0,"entry0_nStep",10);
         Set(0,"entry1_nImportID",2);Set(0,"entry1_nStep",200);
-        Set(1,"entry0_nImportID",7);Set(1,"entry0_nStep",30);
+        Set(1,"entry0_nImportID",7);Set(1,"entry0_nStep",30);Set(1,"entry1_nImportID",2);Set(1,"entry1_nStep",210);
         Set(2,"entry0_nStep",15); // Active ID 0; the final all-zero slot is not ID 0.
         Set(3,"entry1_nImportID",2);Set(3,"entry1_nStep",220);
         Set(0,"exit0_nStep",4);Set(1,"exit0_nExportID",9);Set(1,"exit0_nStep",6);
         File.WriteAllBytes(path,raw);
         var catalog=LogCatalog.Open(path,4);var scan=SignalDirectory.Scan(catalog,null);
         var entry=SignalDirectory.Inspect(scan,[],"入口");var exit=SignalDirectory.Inspect(scan,[],"出口");
-        Check(entry.Where(g=>g.ObservedId).Select(g=>g.Name).SequenceEqual(new[]{"入口 ID 0","入口 ID 2","入口 ID 7"}),"numeric ID groups include only observed IDs");
-        var view=DataView.Build(catalog,null,entry.Concat(exit).SelectMany(g=>g.Signals));
+        Check(entry.Where(g=>g.ObservedId).Select(g=>g.Name).SequenceEqual(new[]{"入口0","入口2","入口7"}),"numeric ID groups include only observed IDs");
+        var view=DataView.Build(catalog,null,entry.Concat(exit).SelectMany(g=>g.Signals).Append(SignalDirectory.Resolve("entry0_nStep")!));
         var values=view.Blocks.Single().Values;
         double gap=double.NaN;
         Check(values["entry/2/slot0/nStep"].SequenceEqual(new[]{10d,gap,gap,gap}),"changing entry IDs are masked at sample time");
-        Check(values["entry/2/slot1/nStep"].SequenceEqual(new[]{200d,gap,gap,220d}),"duplicate ID keeps independent slots");
-        Check(values["entry/7/slot0/nStep"].SequenceEqual(new[]{gap,30d,gap,gap}),"new ID uses only its own sample");
-        Check(values["entry/0/slot0/nStep"].SequenceEqual(new[]{gap,gap,15d,gap})&&values["exit/0/slot0/nStep"].SequenceEqual(new[]{4d,gap,gap,gap}),"active ID 0 is not conflated with an empty slot");
+        Check(values["entry/2/slot1/nStep"].SequenceEqual(new[]{200d,210d,gap,220d}),"duplicate ID keeps independent slots");
+        Check(values["entry/7/nStep"].SequenceEqual(new[]{gap,30d,gap,gap}),"new ID uses only its own sample");
+        Check(values["entry/0/nStep"].SequenceEqual(new[]{gap,gap,15d,gap})&&values["exit/0/nStep"].SequenceEqual(new[]{4d,gap,gap,gap}),"active ID 0 is not conflated with an empty slot");
         Check(values["entry0_nStep"].SequenceEqual(new[]{10d,30d,15d,0d}),"raw slot trace remains unfiltered");
         Console.WriteLine("PASS: device ID slot scoping, duplicate IDs, active zero, and preserved raw data");
+    }
+    static int InspectionPerf(string path){
+        var w=new MainWindow(null);
+        try{
+            var watch=System.Diagnostics.Stopwatch.StartNew();
+            Wait((Task)Method("Load").Invoke(w,[path,null])!);
+            Console.WriteLine($"Open: {watch.Elapsed.TotalSeconds:F2}s");
+            var nav=(RadioButton)w.FindName("GroupNav");var picker=(ComboBox)w.FindName("InspectionPicker");
+            DataView Time(string category,string name){
+                watch.Restart();nav.IsChecked=true;picker.SelectedItem=category;
+                Wait((Task)Method("LoadInspection").Invoke(w,null)!);
+                var data=(DataView)Field("inspectionView").GetValue(w)!;
+                Check(data.Blocks.Length>0,"bench loaded samples");
+                Console.WriteLine($"{name}: {watch.Elapsed.TotalMilliseconds:F1}ms");return data;
+            }
+            var first=Time("线体0","Line 0 first");Time("线体1","Line 1 first");
+            var again=Time("线体0","Line 0 return");Time("线体1","Line 1 return");
+            Console.WriteLine($"Reused decoded view: {ReferenceEquals(first,again)}");return 0;
+        }finally{w.Close();}
+    }
+    static int InspectionDemo(string path,string output,int width){
+        var w=new MainWindow(null);
+        try{
+            Wait((Task)Method("Load").Invoke(w,[path,null])!);
+            ((RadioButton)w.FindName("GroupNav")).IsChecked=true;
+            ((ComboBox)w.FindName("InspectionPicker")).SelectedItem="线体1";
+            Wait((Task)Method("LoadInspection").Invoke(w,null)!);
+            var view=(DataView)Field("inspectionView").GetValue(w)!;
+            var panel=(MonitorPanel)Field("inspectionPanel").GetValue(w)!;
+            var pdo=panel.Items.Where(x=>SignalDirectory.IsPdo(x.Signal.Field)).ToArray();
+            const int viewport=3600,hop=180;
+            var best=(Score:0,Start:view.Lo,Span:view.Hi-view.Lo,Shown:Array.Empty<MonitorItem>());
+            foreach(var block in view.Blocks)for(int from=0;from<block.Piece.Count;from+=viewport){
+                int until=Math.Min(from+viewport-1,block.Piece.Count-1);
+                var candidates=pdo.Select(item=>{
+                    var index=block.Index[item.Signal.Key].Value;var values=block.Values[item.Signal.Key];int score=0;
+                    if(!index.IsConstant)for(int i=from;i<=until;i+=hop){
+                        var (min,max)=index.Range(i,Math.Min(i+hop-1,until));
+                        if(min>=0&&values[min]!=values[max])score++;
+                    }
+                    return (Item:item,Score:score);
+                }).Where(x=>x.Score>0).OrderByDescending(x=>x.Score).Take(4).ToArray();
+                int score=candidates.Sum(x=>x.Score);
+                if(score>best.Score)best=(score,block.Start+from,until-from,candidates.Select(x=>x.Item).ToArray());
+            }
+            Check(best.Shown.Length>0,"demo requires varying line PDO data");
+            foreach(var item in panel.Items)item.Shown=best.Shown.Contains(item);
+            var range=(TrendWindow)Field("inspectionRange").GetValue(w)!;
+            range.Set(best.Start,best.Span);range.SelectRuler(2);range.Move(best.Start+Math.Round(best.Span*.68));
+            range.SelectRuler(1);range.Move(best.Start+Math.Round(best.Span*.34));
+            Method("RenderInspection").Invoke(w,null);Method("ToggleEventsPane").Invoke(w,[w,new RoutedEventArgs()]);
+            var root=(FrameworkElement)w.Content;const int height=835;
+            root.Measure(new Size(width,height));root.Arrange(new Rect(0,0,width,height));root.UpdateLayout();
+            // WPF defers DataGrid column sizing until the dispatcher processes layout/render work.
+            w.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);root.UpdateLayout();
+            var list=(DataGrid)w.FindName("InspectionList");
+            Check(list.Columns[0].ActualWidth>=105&&list.Columns.Skip(2).All(c=>c.ActualWidth>=65),"demo lays out all four readable table columns");
+            var bitmap=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);bitmap.Render(root);
+            var background=new DrawingVisual();using(var dc=background.RenderOpen()){
+                var bounds=new Rect(0,0,width,height);dc.DrawRectangle(w.Background,null,bounds);dc.DrawImage(bitmap,bounds);
+            }
+            var preview=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);preview.Render(background);
+            var png=new PngBitmapEncoder();png.Frames.Add(BitmapFrame.Create(preview));using var file=File.Create(output);png.Save(file);
+            Console.WriteLine($"WPF demo {width}x{height}: {string.Join(", ",best.Shown.Select(x=>x.Signal.DisplayName))}; {view.Time(range.Lo,true)} – {view.Time(range.Hi,true)}");
+            return 0;
+        }finally{w.Close();}
     }
     static int Perf(string path){
         var watch=System.Diagnostics.Stopwatch.StartNew();

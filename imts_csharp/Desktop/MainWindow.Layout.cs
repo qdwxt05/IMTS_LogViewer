@@ -25,8 +25,8 @@ public partial class MainWindow {
         }
         bool collapsed=directoryExpandedHeight.HasValue;
         DirectoryBody.Visibility=DirectorySplitter.Visibility=collapsed?Visibility.Collapsed:Visibility.Visible;
-        DirectoryGap.Height=new(collapsed?0:9);
-        DirectoryToggleButton.Content=collapsed?"展开":"收起";
+        DirectoryGap.Height=new(collapsed?0:12);
+        DirectoryToggleButton.Content=collapsed?"展开 ⌄":"收起 ⌃";
     }
     record SegmentRow(Piece Piece) {
         public string Name=>Piece.Name;
@@ -41,6 +41,8 @@ public partial class MainWindow {
     void Navigate(object s,RoutedEventArgs e){
         if(OverviewPage is null||TrendPage is null||GroupPage is null)return;
         bool overview=OverviewNav.IsChecked==true,group=Inspecting;
+        ClearEvents();
+        AnalysisPage.Visibility=overview?Visibility.Collapsed:Visibility.Visible;
         TrendPage.Visibility=overview||group?Visibility.Collapsed:Visibility.Visible;
         GroupPage.Visibility=group?Visibility.Visible:Visibility.Collapsed;
         OverviewPage.Visibility=overview?Visibility.Visible:Visibility.Collapsed;
@@ -55,6 +57,10 @@ public partial class MainWindow {
         var opt=sources.FirstOrDefault(x=>x.PieceId==p.Id)??new(p.Name,$"片段 #{p.Id} · {p.Name}",p.Id);
         if(!sources.Contains(opt))sources.Add(opt);
         settingSources=true;SourcePicker.ItemsSource=sources;settingSources=false;SourcePicker.SelectedItem=opt;TrendNav.IsChecked=true;
+    }
+    void OpenConfigMenu(object s,RoutedEventArgs e){
+        if(s is not Button{ContextMenu:{} menu} button)return;
+        menu.PlacementTarget=button;menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;menu.IsOpen=true;
     }
     void OpenTotalMenu(object s,RoutedEventArgs e){
         if(s is not Button{ContextMenu:{} menu} button)return;
@@ -81,11 +87,13 @@ public partial class MainWindow {
     void ToggleEventDock(object s,RoutedEventArgs e){RememberEventPaneSize();eventsRight=!eventsRight;PositionEvents();SaveConfiguration();}
     void ToggleEventsPane(object s,RoutedEventArgs e){RememberEventPaneSize();eventsCollapsed=!eventsCollapsed;PositionEvents();}
     void PositionEvents(){
+        DockPanel.SetDock(EventTitle,eventsRight?Dock.Top:Dock.Left);
+        EventTitle.Margin=eventsRight?new(2,0,0,5):new(2,0,0,0);
         EventDockButton.Content=eventsRight?"移到下侧":"移到右侧";
-        EventsToggleButton.Content=eventsCollapsed?"展开跳变":"收起跳变";
+        ExpandEventsButton.Visibility=eventsCollapsed?Visibility.Visible:Visibility.Collapsed;
         Grid.SetColumn(EventsPane,eventsRight?2:0);Grid.SetRow(EventsPane,eventsRight?0:2);
         bool showRight=!eventsCollapsed&&eventsRight,showBottom=!eventsCollapsed&&!eventsRight;
-        RightGap.Width=new(showRight?8:0);RightPane.MinWidth=showRight?160:0;RightPane.Width=new(showRight?FitRightPane(rightSize):0);
+        RightGap.Width=new(showRight?8:0);RightPane.MinWidth=showRight?226:0;RightPane.Width=new(showRight?FitRightPane(rightSize):0);
         BottomGap.Height=new(showBottom?8:0);BottomPane.MinHeight=showBottom?90:0;BottomPane.Height=new(showBottom?bottomSize:0);
         EventsPane.Visibility=eventsCollapsed?Visibility.Collapsed:Visibility.Visible;
         RightSplitter.Visibility=showRight?Visibility.Visible:Visibility.Collapsed;
@@ -98,10 +106,10 @@ public partial class MainWindow {
         bool right=eventsRight;
         var width=right?Math.Max(126,EventsPane.ActualWidth-32):0;
         EventTimeColumn.Width=right?Math.Min(102,width*.35):118;
-        EventNameColumn.Width=right?Math.Min(155,width*.32):240;
+        EventNameColumn.Width=right?new(Math.Min(155,width*.32)):new(1,DataGridLengthUnitType.Star);
         EventValueColumn.Width=right?Math.Max(42,width-EventTimeColumn.Width.Value-EventNameColumn.Width.Value):200;
     }
-    double FitRightPane(double size)=>Math.Clamp(size,160,PlotLayout.ActualWidth>0?Math.Max(160,PlotLayout.ActualWidth-205):Math.Max(160,Width-720));
+    double FitRightPane(double size)=>Math.Clamp(size,226,PlotLayout.ActualWidth>0?Math.Max(226,PlotLayout.ActualWidth-352):Math.Max(226,Width-720));
     void ScrollWhilePlotDragging(){
         double y=Mouse.GetPosition(PlotScroll).Y;
         if(y<22)PlotScroll.ScrollToVerticalOffset(PlotScroll.VerticalOffset-18);
@@ -121,31 +129,27 @@ public partial class MainWindow {
         var menu=new ContextMenu{PlacementTarget=button};
         void Add(string text,Action run,bool enabled=true){var item=new MenuItem{Header=text,IsEnabled=enabled};item.Click+=(_,_)=>run();menu.Items.Add(item);}
         Add("改名…",()=>RenamePanel(panel));
+        Add("删除所选变量",()=>RemoveSelected(panel));
         Add("上移",()=>MovePanel(panel,panels[panels.IndexOf(panel)-1]),panels.IndexOf(panel)>0);
         Add("下移",()=>MovePanel(panel,panels[panels.IndexOf(panel)+1]),panels.IndexOf(panel)<panels.Count-1);
         Add("删除此分图…",()=>DeletePanel(panel),panels.Count>1);
         menu.IsOpen=true;
     }
     void RenamePanel(MonitorPanel panel){
-        var dialog=new Window{Owner=this,Title="分图改名",SizeToContent=SizeToContent.Height,Width=340,ResizeMode=ResizeMode.NoResize,WindowStartupLocation=WindowStartupLocation.CenterOwner,ShowInTaskbar=false};
-        var content=new StackPanel{Margin=new(15)};var edit=new TextBox{Text=panel.Name,MaxLength=80,Margin=new(0,0,0,8)};content.Children.Add(edit);
-        var buttons=new StackPanel{Orientation=Orientation.Horizontal,HorizontalAlignment=HorizontalAlignment.Right};var ok=new Button{Content="确定",IsDefault=true};ok.Click+=(_,_)=>{if(!string.IsNullOrWhiteSpace(edit.Text))dialog.DialogResult=true;};buttons.Children.Add(ok);buttons.Children.Add(new Button{Content="取消",IsCancel=true});content.Children.Add(buttons);dialog.Content=content;
-        dialog.Loaded+=(_,_)=>{edit.Focus();edit.SelectAll();};if(dialog.ShowDialog()!=true)return;panel.Rename(edit.Text.Trim());RebuildMonitor();SaveConfiguration();
+        if(WorkbenchDialog.Edit(this,"分图改名",panel.Name) is not {} name)return;
+        panel.Rename(name);RebuildMonitor();SaveConfiguration();
     }
     void DeletePanel(MonitorPanel panel){
-        if(busy||panels.Count<=1||MessageBox.Show(this,$"删除分图「{panel.Name}」及其中的变量配置？","删除分图",MessageBoxButton.YesNo,MessageBoxImage.Question)!=MessageBoxResult.Yes)return;
+        if(busy||panels.Count<=1||!WorkbenchDialog.Confirm(this,"删除分图",$"删除分图「{panel.Name}」及其中的变量配置？","删除"))return;
         panel.PropertyChanged-=PanelPropertyChanged;expanded.Remove(panel);panels.Remove(panel);
         if(Target is null)PanelPicker.SelectedIndex=0;
         FilterDirectory();RebuildMonitor();Render();SaveConfiguration();
     }
     void ChooseColor(MonitorItem item,Button button){
         var c=((SolidColorBrush)TrendPlot.Ink(item)).Color;
-        using var dialog=new System.Windows.Forms.ColorDialog{Color=System.Drawing.Color.FromArgb(c.R,c.G,c.B),FullOpen=true};
-        var owner=new FormsOwner(new System.Windows.Interop.WindowInteropHelper(this).Handle);
-        if(dialog.ShowDialog(owner)!=System.Windows.Forms.DialogResult.OK)return;
-        var rgb=dialog.Color;item.SetColor($"#{rgb.R:X2}{rgb.G:X2}{rgb.B:X2}");button.Background=TrendPlot.Ink(item);
+        if(WorkbenchDialog.Edit(this,"曲线颜色",$"#{c.R:X2}{c.G:X2}{c.B:X2}",color:true) is not {} hex)return;
+        item.SetColor(hex.ToUpperInvariant());button.Background=TrendPlot.Ink(item);
     }
-    sealed record FormsOwner(IntPtr Handle):System.Windows.Forms.IWin32Window;
     void MovePlotPanel(MonitorPanel from,MonitorPanel to)=>MovePanel(from,to);
     void MovePanel(MonitorPanel from,MonitorPanel to){var a=panels.IndexOf(from);var b=panels.IndexOf(to);if(a<0||b<0||a==b)return;panels.Move(a,b);PanelPicker.SelectedItem=from;RebuildMonitor();Render();SaveConfiguration();}
 }

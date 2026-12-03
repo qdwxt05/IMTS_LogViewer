@@ -11,7 +11,7 @@ using Imts;
 namespace Imts.Desktop;
 public partial class MainWindow:Window {
     const int MaxPanels=12;
-    readonly ObservableCollection<MonitorPanel> panels=[new("线体 1 PDO","线体 1 PDO"),new("线体 2 PDO","线体 2 PDO")];
+    readonly ObservableCollection<MonitorPanel> panels=[new("线体0","线体0"),new("线体1","线体1")];
 
     Signal[] directory=[];
     SignalScan? directoryScan;
@@ -23,13 +23,14 @@ public partial class MainWindow:Window {
     bool settingSources,settingCategories,busy,mutating,seeded;
     int nextPanel=2;
     readonly Dictionary<MonitorPanel,bool> expanded=[];
-    record SourceOption(string? File,string Caption,int? PieceId=null);
+    record SourceOption(string? File,string Caption,int? PieceId=null,string? Segment=null);
     record DirectoryItem(Signal Signal,string Caption);
     readonly Dictionary<MonitorItem,(TextBlock First,TextBlock Second)> valueCells=[];
     readonly Dictionary<MonitorPanel,ListBox> memberLists=[];
     readonly Dictionary<MonitorPanel,GroupCheckBox> groupChecks=[];
     record Change(string Time,string Name,string Value,long X);
     int? SelectedPiece=>(SourcePicker.SelectedItem as SourceOption)?.PieceId;
+    string? SelectedSegment=>(SourcePicker.SelectedItem as SourceOption)?.Segment;
     string? SelectedSource=>(SourcePicker.SelectedItem as SourceOption)?.File;
     IEnumerable<Signal> Visible()=>panels.SelectMany(p=>p.Items).Where(i=>i.Shown).Select(i=>i.Signal).DistinctBy(s=>s.Key).Where(s=>view?.Blocks.Any(b=>b.Values.ContainsKey(s.Key))==true);
     MonitorPanel? Target=>PanelPicker.SelectedItem as MonitorPanel;
@@ -40,11 +41,25 @@ public partial class MainWindow:Window {
         DesktopEntry.Mark("XAML_BEGIN");InitializeComponent();DesktopEntry.Mark("XAML_END");PanelPicker.ItemsSource=panels;
         PanelPicker.SelectedIndex=0;foreach(var p in panels)Attach(p);
         InitializeInspection();
+        // Radio groups are per window, including while WPF is attaching templates.
+        var scope=Guid.NewGuid().ToString("N");
+        TrendNav.GroupName=GroupNav.GroupName=OverviewNav.GroupName=$"Page-{scope}";
+        Ruler1Selector.GroupName=Ruler2Selector.GroupName=$"TrendRuler-{scope}";
+        InspectionRuler1.GroupName=InspectionRuler2.GroupName=$"InspectionRulers-{scope}";
+        TrendNav.IsChecked=Ruler1Selector.IsChecked=InspectionRuler1.IsChecked=true;
         PeriodInput.ItemsSource=new[]{"自动","1","2","4","5","8","10","20"};PeriodInput.Text="自动";
         TrendCalendarRange.RangeApplied+=Render;
         Plot.Changed+=RefreshDetails;Plot.SizeChanged+=(_,_)=>Render();
         PlotLayout.SizeChanged+=(_,e)=>{if(e.WidthChanged&&eventsRight&&!eventsCollapsed)RightPane.Width=new(FitRightPane(rightSize));};
         DesktopEntry.Mark("CONFIG_BEGIN");LoadInitialConfiguration();DesktopEntry.Mark("CONFIG_END");
+        Plot.RulerRequested+=n=>(n==1?Ruler1Selector:Ruler2Selector).IsChecked=true;
+        InspectionPlot.RulerRequested+=n=>(n==1?InspectionRuler1:InspectionRuler2).IsChecked=true;
+        PreviewKeyDown+=(_,e)=>{
+            if(e.Key!=Key.F||Keyboard.Modifiers!=ModifierKeys.Control||OverviewNav.IsChecked==true)return;
+            if(Inspecting){var picker=InspectionDeviceRow.IsVisible?InspectionChartPicker:InspectionPicker;picker.Focus();picker.IsDropDownOpen=true;}
+            else{if(directoryExpandedHeight.HasValue)ToggleDirectory(this,new());SearchBox.Focus();SearchBox.SelectAll();}
+            e.Handled=true;
+        };
         PreviewMouseMove+=(_,e)=>StartMonitorDrag(e);
         PreviewMouseLeftButtonUp+=(_,_)=>monitorDragCandidate=null;
         RebuildMonitor();Render();
@@ -66,25 +81,29 @@ public partial class MainWindow:Window {
         var progress=new Progress<string>(message=>{if(!token.IsCancellationRequested&&busy)Status.Text=message;});
         try{
             var c=await Task.Run(()=>LogCatalog.Open(input,manual,progress,token),token);token.ThrowIfCancellationRequested();
-            var sources=new List<SourceOption>();if(c.Pieces.Any(p=>p.Valid&&!p.Snapshot))sources.Add(new(null,"全部连续卷"));
+            var sources=new List<SourceOption>();
+            var segments=c.Pieces.Where(p=>p.Valid&&!p.Snapshot).GroupBy(p=>p.Group).ToArray();
+            if(segments.Length>1)sources.Add(new(null,"全部连续段"));
+            foreach(var segment in segments)
+                sources.Add(new(null,$"连续段 {segment.Key} · {segment.Sum(p=>(long)p.Count):N0} 行",Segment:segment.Key));
             sources.AddRange(c.Pieces.Where(p=>p.Valid).DistinctBy(p=>p.Name,StringComparer.OrdinalIgnoreCase).Select(p=>new SourceOption(p.Name,$"{(p.Snapshot?"快照":"连续卷")} · {p.Name}")));
             catalog=c;path=input;view=null;range=null;directory=[];directoryScan=null;PlotScroll.ScrollToTop();SetOverview(c);
             PathHint.Text=Path.GetFullPath(input);PathHint.ToolTip=PathHint.Text;PathHint.Visibility=Visibility.Visible;
             updatingPeriod=true;PeriodInput.Text=manual?.ToString()??"自动";updatingPeriod=false;PeriodCaption.Text=c.Period is {} period?$"{period} ms · {(manual.HasValue?"手动":"自动")}":"未知 · 采样刻度";
             settingSources=true;SourcePicker.ItemsSource=sources;SourcePicker.SelectedIndex=sources.Count==0?-1:0;settingSources=false;
-            await ReadSource(c,SelectedSource,token,true,SelectedPiece);
+            await ReadSource(c,SelectedSource,token,true,SelectedPiece,SelectedSegment);
         }catch(OperationCanceledException){}catch(Exception ex){Status.Text=ex.Message;}
         finally{FinishTask(token);}
     }
-    async void SourceChanged(object s,SelectionChangedEventArgs e){if(settingSources||catalog is null||SourcePicker.SelectedIndex<0)return;ResetInspection();var token=StartTask("正在读取数据源…");try{await ReadSource(catalog,SelectedSource,token,true,SelectedPiece);}catch(OperationCanceledException){}catch(Exception ex){Status.Text=ex.Message;}finally{FinishTask(token);}}
-    async Task ReadSource(LogCatalog source,string? file,CancellationToken token,bool index,int? pieceId=null) {
+    async void SourceChanged(object s,SelectionChangedEventArgs e){if(settingSources||catalog is null||SourcePicker.SelectedIndex<0)return;ResetInspection();var token=StartTask("正在读取数据源…");try{await ReadSource(catalog,SelectedSource,token,true,SelectedPiece,SelectedSegment);}catch(OperationCanceledException){}catch(Exception ex){Status.Text=ex.Message;}finally{FinishTask(token);}}
+    async Task ReadSource(LogCatalog source,string? file,CancellationToken token,bool index,int? pieceId=null,string? segment=null) {
         if(index){
-            var scan=await Task.Run(()=>SignalDirectory.Scan(source,file,token,pieceId),token);token.ThrowIfCancellationRequested();directoryScan=scan;directory=scan.Active;
+            var scan=await Task.Run(()=>SignalDirectory.Scan(source,file,token,pieceId,segment),token);token.ThrowIfCancellationRequested();directoryScan=scan;directory=scan.Active;
             if(!seeded&&directory.Any(s=>SignalDirectory.IsPdo(s.Field))){
                 var groups=GroupPanels();
                 mutating=true;try{
-                    for(int i=1;i<=2;i++)if(groups.TryGetValue($"线体 {i} PDO",out var panel))
-                        foreach(var sig in directory.Where(d=>d.Category==$"线体 {i} · PDO 位置").Take(4))panel.Add(sig);
+                    for(int i=0;i<2;i++)if(groups.TryGetValue($"线体{i}",out var panel))
+                        foreach(var sig in directory.Where(d=>d.Category==$"线体{i}"&&SignalDirectory.IsPdo(d.Field)).Take(4))panel.Add(sig);
                     seeded=true;
                 }finally{mutating=false;}
             }
@@ -92,11 +111,12 @@ public partial class MainWindow:Window {
         }
         // Only read data for members already in the workspace; their hidden state never discards the cache.
         var keys=panels.SelectMany(p=>p.Items).Select(i=>i.Signal.Key).ToHashSet();
-        var selected=directory.Where(s=>keys.Contains(s.Key)).ToArray();
+        var available=directory.ToDictionary(s=>s.Key);
+        var selected=keys.Select(key=>available.GetValueOrDefault(key)??LegacyChannel(key,available.Values)).OfType<Signal>().ToArray();
         var oldView=view;
         var visibleKeys=panels.SelectMany(p=>p.Items).Where(i=>i.Shown).Select(i=>i.Signal.Key).ToHashSet();
         var newView=await Task.Run(()=>{
-            var built=DataView.Build(source,file,selected,token,pieceId,index?null:oldView);
+            var built=DataView.Build(source,file,selected,token,pieceId,index?null:oldView,segment:segment);
             foreach(var b in built.Blocks)foreach(var (key,trace) in b.Index)if(visibleKeys.Contains(key)){token.ThrowIfCancellationRequested();_ = trace.Value;}
             return built;
         },token);token.ThrowIfCancellationRequested();
@@ -107,7 +127,7 @@ public partial class MainWindow:Window {
         }
         Status.Text=$"{view.Blocks.Sum(b=>b.Piece.Count):N0} 行  ·  {view.Blocks.Select(b=>b.Piece.Group).Distinct().Count()} 连续段  ·  {source.Issues.Count} 条诊断";
         Status.ToolTip=source.Issues.Count==0?null:string.Join("\n",source.Issues.Take(12).Select(i=>$"{i.File}:{i.First}–{i.Last} {i.Detail}"));
-        EventList.ItemsSource=null;
+        ClearEvents();
         if(index){inspectionReady=true;if(Inspecting)_=LoadInspection();}
     }
     void SearchChanged(object s,TextChangedEventArgs e)=>FilterDirectory();
@@ -149,11 +169,11 @@ public partial class MainWindow:Window {
         var present=target.Items.Select(i=>i.Signal.Key).ToHashSet();
         var additions=items.DistinctBy(s=>s.Key).Where(s=>!present.Contains(s.Key)).ToArray();
         if(additions.Length==0)return;
-        if(additions.Length>60&&MessageBox.Show(this,$"将 {additions.Length:N0} 条变量加入「{target.Name}」。全部显示可能较慢。继续？","批量添加",MessageBoxButton.YesNo,MessageBoxImage.Information)!=MessageBoxResult.Yes)return;
+        if(additions.Length>60&&!WorkbenchDialog.Confirm(this,"批量添加",$"将 {additions.Length:N0} 条变量加入「{target.Name}」。全部显示可能较慢。继续？","添加"))return;
         var token=StartTask($"正在准备 {additions.Length:N0} 条变量…");
         mutating=true;try{foreach(var item in additions)target.Add(item);}finally{mutating=false;}
         try{
-            await ReadSource(current,SelectedSource,token,false,SelectedPiece);
+            await ReadSource(current,SelectedSource,token,false,SelectedPiece,SelectedSegment);
             DirectoryList.UnselectAll();FilterDirectory();RebuildMonitor();SaveConfiguration();
         }catch(OperationCanceledException){}catch(Exception ex){
             var keys=additions.Select(s=>s.Key).ToHashSet();
@@ -167,10 +187,13 @@ public partial class MainWindow:Window {
         if(sender is MonitorPanel panel&&groupChecks.TryGetValue(panel,out var check))check.IsChecked=panel.AllShown;
         if(!mutating){Render();SaveConfiguration();}
     }
+    // Legacy raw/slot-qualified channels remain usable from saved panels, not duplicated in the new directory.
+    static Signal? LegacyChannel(string key,IEnumerable<Signal> observed)=>SignalDirectory.Resolve(key) is {} signal&&
+        (signal.Slots is null||signal.SlotHint.Length>0||observed.Any(s=>s.SlotHint.Length>0&&s.Category==signal.Category&&s.DisplayName==signal.DisplayName))?signal:null;
     void RebuildMonitor(){
         MonitorList.Children.Clear();valueCells.Clear();memberLists.Clear();groupChecks.Clear();var available=directory.ToDictionary(d=>d.Key);
         foreach(var panel in panels){
-            var top=new DockPanel();var check=new GroupCheckBox{IsChecked=panel.AllShown,Margin=new(1,0,8,0),ToolTip="切换整图所有曲线",ToggleMembers=()=>panel.SetAll(panel.AllShown!=true)};
+            var top=new DockPanel{Background=(Brush)FindResource("SurfaceSoft"),MinHeight=23};var check=new GroupCheckBox{IsChecked=panel.AllShown,Margin=new(1,0,8,0),ToolTip="切换整图所有曲线",ToggleMembers=()=>panel.SetAll(panel.AllShown!=true)};
             groupChecks.Add(panel,check);AutomationPropertiesSet(check,panel.Name+" · 全部曲线");DockPanel.SetDock(check,Dock.Left);top.Children.Add(check);
             var title=new TextBlock{Text=panel.Name,FontWeight=FontWeights.SemiBold,ToolTip="单击选择分图；拖动排序；双击改名",Cursor=Cursors.SizeAll};
             title.PreviewMouseLeftButtonDown+=(_,e)=>{PanelPicker.SelectedItem=panel;if(e.ClickCount==2){monitorDragCandidate=null;RenamePanel(panel);}else ArmMonitorDrag(panel,null,e);e.Handled=true;};
@@ -179,10 +202,10 @@ public partial class MainWindow:Window {
             ScrollViewer.SetVerticalScrollBarVisibility(children,ScrollBarVisibility.Disabled);ScrollViewer.SetHorizontalScrollBarVisibility(children,ScrollBarVisibility.Disabled);
             memberLists.Add(panel,children);
             children.GotKeyboardFocus+=(_,_)=>{if(Target!=panel)PanelPicker.SelectedItem=panel;};
-            var expansion=new Expander{Header=top,Content=panel.Items.Count==0?new TextBlock{Text="尚未添加变量",Opacity=.64,Margin=new(14,4,0,4)}:children,IsExpanded=expanded.GetValueOrDefault(panel,true),Margin=new(0,2,0,3),Tag=panel};MonitorList.Children.Add(expansion);
+            var expansion=new Expander{HorizontalContentAlignment=HorizontalAlignment.Stretch,Header=top,Content=panel.Items.Count==0?new TextBlock{Text="尚未添加变量",Opacity=.64,Margin=new(14,4,0,4)}:children,IsExpanded=expanded.GetValueOrDefault(panel,true),Margin=new(0,2,0,3),Tag=panel};MonitorList.Children.Add(expansion);
             expansion.Expanded+=(_,_)=>{if(!temporarilyFolding){expanded[panel]=true;SaveConfiguration();}};expansion.Collapsed+=(_,_)=>{if(!temporarilyFolding){expanded[panel]=false;SaveConfiguration();}};
             foreach(var item in panel.Items){
-                bool has=available.TryGetValue(item.Signal.Key,out var active);
+                bool has=available.TryGetValue(item.Signal.Key,out var active)||LegacyChannel(item.Signal.Key,available.Values) is not null;
                 string label=(active??item.Signal).DisplayLabel;
                 var row=new DockPanel{LastChildFill=true};
                 TextBlock AddValueCell(){
@@ -192,10 +215,10 @@ public partial class MainWindow:Window {
                 }
                 var second=AddValueCell();var first=AddValueCell();valueCells.Add(item,(first,second));
                 var color=new Button{Width=12,Height=12,Padding=new(0),Margin=new(0,1,5,1),Background=TrendPlot.Ink(item),ToolTip="单击修改曲线颜色"};
-                color.Click+=(_,_)=>ChooseColor(item,color);DockPanel.SetDock(color,Dock.Left);row.Children.Add(color);
+                color.Click+=(_,_)=>ChooseColor(item,color);DockPanel.SetDock(color,Dock.Left);
                 var line=new CheckBox{Margin=new(0,0,3,0),ToolTip="控制曲线显示，不影响标尺读数"};AutomationPropertiesSet(line,label);
-                line.SetBinding(CheckBox.IsCheckedProperty,new System.Windows.Data.Binding(nameof(MonitorItem.Shown)){Source=item,Mode=System.Windows.Data.BindingMode.TwoWay});DockPanel.SetDock(line,Dock.Left);row.Children.Add(line);
-                var nameLabel=new TextBlock{Text=label+(has?"":" · 暂不可用"),TextTrimming=TextTrimming.CharacterEllipsis,Padding=new(0,2,0,2),ToolTip=$"{label}\n拖动变量名可排序或移到其他分图"};
+                line.SetBinding(CheckBox.IsCheckedProperty,new System.Windows.Data.Binding(nameof(MonitorItem.Shown)){Source=item,Mode=System.Windows.Data.BindingMode.TwoWay});DockPanel.SetDock(line,Dock.Left);row.Children.Add(line);row.Children.Add(color);
+                var nameLabel=new TextBlock{FontFamily=new("Consolas, Microsoft YaHei UI"),Text=label+(has?"":" · 暂不可用"),TextTrimming=TextTrimming.CharacterEllipsis,Padding=new(0,2,0,2),ToolTip=$"{label}\n拖动变量名可排序或移到其他分图"};
                 nameLabel.PreviewMouseLeftButtonDown+=(_,e)=>ArmMonitorDrag(panel,item,e);
                 row.Children.Add(nameLabel);
                 children.Items.Add(new ListBoxItem{Content=row,Tag=item,HorizontalContentAlignment=HorizontalAlignment.Stretch,Padding=new(1),ToolTip=label});
@@ -240,22 +263,23 @@ public partial class MainWindow:Window {
     void FullRange(object s,RoutedEventArgs e){if(ActiveRange is {} r){r.Set(r.First,r.Last-r.First);RenderActivePlot();}}
     void TailRange(object s,RoutedEventArgs e){if(ActiveData?.Period is int p&&ActiveRange is {} r){r.Set(r.Last-1000d/p,1000d/p);RenderActivePlot();}}
     int eventQueryId;
+    void ClearEvents(){eventQueryId++;EventList.ItemsSource=null;}
     async void FindEvents(object s,RoutedEventArgs e){try{await QueryEvents();}catch(Exception ex){Status.Text=$"查找失败：{ex.Message}";}}
     async Task QueryEvents(){
-        if(busy||view is not {} v||range is not {} w)return;
-        int query=++eventQueryId;var sig=Visible().Where(s=>!SignalDirectory.IsPdo(s.Field)).ToArray();
+        if(busy||ActiveData is not {} v||ActiveRange is not {} w)return;
+        int query=++eventQueryId;var sig=(Inspecting?InspectionVisible():Visible()).Where(s=>!SignalDirectory.IsPdo(s.Field)).ToArray();
         if(sig.Length==0){EventList.ItemsSource=null;Status.Text="没有已显示的非 PDO 信号";return;}
         var lo=w.Lo;var hi=w.Hi;
         var result=await Task.Run(()=>{
             List<Change> found=[];var previous=new Dictionary<string,(long X,double Value,string Group)>();
             foreach(var block in v.Blocks){var (a,z)=v.Slice(block,lo,hi);for(int i=a;i<=z;i++){long x=block.Start+i;foreach(var signal in sig){if(!block.Values.TryGetValue(signal.Key,out var values))continue;double current=values[i];if(!double.IsFinite(current)){previous.Remove(signal.Key);continue;}if(previous.TryGetValue(signal.Key,out var old)&&old.X+1==x&&old.Group==block.Piece.Group&&old.Value!=current)found.Add(new(v.Time(x),signal.DisplayLabel,$"{Format(old.Value)} → {Format(current)}",x));previous[signal.Key]=(x,current,block.Piece.Group);if(found.Count>=2000)return found;}}}return found;
         });
-        if(query==eventQueryId&&ReferenceEquals(v,view)){
+        if(query==eventQueryId&&ReferenceEquals(v,ActiveData)){
             EventList.ItemsSource=result;
             Status.Text=result.Count>=2000?"仅显示前 2,000 条跳变":$"{result.Count:N0} 条跳变";
         }
     }
-    void JumpEvent(object s,MouseButtonEventArgs e){if(e.OriginalSource is DependencyObject origin&&ItemsControl.ContainerFromElement(EventList,origin) is DataGridRow{Item:Change hit}&&range is {} r){r.Scroll(hit.X);Render();Plot.Focus();}}
+    void JumpEvent(object s,MouseButtonEventArgs e){if(e.OriginalSource is DependencyObject origin&&ItemsControl.ContainerFromElement(EventList,origin) is DataGridRow{Item:Change hit}&&ActiveRange is {} r){r.Scroll(hit.X);RenderActivePlot();(Inspecting?InspectionPlot:Plot).Focus();}}
     async void Export(object s,RoutedEventArgs e){if(ActiveData is not {} v||ActiveRange is not {} w)return;var d=new SaveFileDialog{Title="导出图窗原始采样",Filter="CSV 文件|*.csv",DefaultExt=".csv",FileName=$"IMTS_图窗_{DateTime.Now:yyyyMMdd_HHmmss}.csv"};if(d.ShowDialog(this)!=true)return;var visible=(Inspecting?InspectionVisible():Visible()).ToArray();var lo=w.Lo;var hi=w.Hi;try{int n=await Task.Run(()=>v.WriteCsv(d.FileName,visible,lo,hi));Status.Text=$"图窗导出完成：{n:N0} 行";}catch(Exception ex){Status.Text=ex.Message;}}
 }
 
