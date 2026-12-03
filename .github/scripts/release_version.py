@@ -18,7 +18,6 @@ BRANCHES = {
     'main/python': ('Py', 'src/release_tools/build_windows.py'),
 }
 CHANGELOG_SOURCES = {'CS': Path('imts_csharp/更新日志.md'), 'Py': Path('src/release_tools/更新日志.md')}
-CHANGELOG_ASSET = 'CHANGELOG.md'
 VERSION = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
 SHA = re.compile(r'[0-9a-f]{40}')
 SSH_TAG = 'ssh-log-downloader'
@@ -170,22 +169,51 @@ def gh_json(*args):
     return json.loads(gh('api', *args, capture=True))
 
 
-def releases_for_tag(repo, tag):
+def github_releases(repo):
     pages = gh_json('--paginate', '--slurp', f'repos/{repo}/releases?per_page=100')
-    return [release for page in pages for release in page if release['tag_name'] == tag]
+    return [release for page in pages for release in page]
 
 
-def changelog_entry(text, version):
-    sections = re.split(r'(?m)(?=^##[ \t]+)', text)
-    entry = re.compile(rf'^##[ \t]+V{re.escape(version)}(?=[ \t（(｜|：:—-]|$)')
-    matches = [section.strip() for section in sections if entry.match(section.split('\n', 1)[0])]
-    if len(matches) != 1 or not matches[0].partition('\n')[2].strip():
+def releases_for_tag(repo, tag):
+    return [release for release in github_releases(repo) if release['tag_name'] == tag]
+
+
+def previous_published_version(releases, prefix, version):
+    current = version_parts(version)
+    tag_pattern = re.compile(rf'{re.escape(prefix)}_V({VERSION.pattern})')
+    eligible = []
+    for record in releases:
+        if record['draft'] or record.get('prerelease'):
+            continue
+        match = tag_pattern.fullmatch(record['tag_name'])
+        if match and version_parts(match[1]) < current:
+            eligible.append(match[1])
+    return max(eligible, key=version_parts, default=None)
+
+
+def changelog_range(text, version, previous):
+    current = version_parts(version)
+    lower = version_parts(previous) if previous else None
+    heading = re.compile(rf'^##[ \t]+V({VERSION.pattern})(?=[ \t（(｜|：:—-]|$)')
+    entries = {}
+    for section in re.split(r'(?m)(?=^##[ \t]+)', text):
+        title, _, body = section.strip().partition('\n')
+        match = heading.match(title)
+        if not match:
+            continue
+        key = version_parts(match[1])
+        if key > current or (lower is not None and key <= lower):
+            continue
+        if key in entries or not body.strip():
+            raise ValueError(f'Changelog must contain one nonempty ## V{match[1]} entry')
+        entries[key] = section.strip()
+    if current not in entries:
         raise ValueError(f'Changelog must contain one nonempty ## V{version} entry')
-    return matches[0]
+    return '\n\n'.join(entries[key] for key in sorted(entries, reverse=True))
 
 
 def release_notes(files, prefix, entry=None):
-    changes = f'- `{CHANGELOG_ASSET}`：完整累计更新日志。\n\n{entry}\n' if entry else ''
+    changes = f'\n{entry}\n' if entry else ''
     return (f'IMTS 磁驱日志分析器 · {EDITION_LABEL[prefix]} Windows x64。\n\n'
             f'- `{files[0].name}`：分析器发布包。\n'
             f'- `{SSH_ASSET_NAME}`：独立 SSH 日志下载器，无需解压。\n'
@@ -206,9 +234,10 @@ def asset_matches(asset, expected):
             (asset['size'], asset.get('digest')) == expected[asset['name']])
 
 
-def publish(repo, tag, commit, files, prefix):
+def publish(repo, tag, commit, files, prefix, changelog):
     private_repo(repo)
-    existing = releases_for_tag(repo, tag)
+    releases = github_releases(repo)
+    existing = [release for release in releases if release['tag_name'] == tag]
     if len(existing) > 1:
         raise ValueError(f'Multiple release records for {tag}')
     record = existing[0] if existing else None
@@ -219,10 +248,11 @@ def publish(repo, tag, commit, files, prefix):
     if any(ref['ref'] == f'refs/tags/{tag}' and ref['object']['sha'] != commit for ref in refs):
         raise ValueError(f'Existing {tag} points to a different commit')
     version = tag.removeprefix(f'{prefix}_V')
-    required = [analyzer_name(prefix, version), SSH_ASSET_NAME, CHANGELOG_ASSET]
+    required = [analyzer_name(prefix, version), SSH_ASSET_NAME]
     if [f.name for f in files] != required:
-        raise ValueError(f'{tag} requires the analyzer, SSH downloader and changelog')
-    notes = release_notes(files, prefix, changelog_entry(files[-1].read_text(encoding='utf-8-sig'), version))
+        raise ValueError(f'{tag} requires the analyzer and SSH downloader')
+    previous = previous_published_version(releases, prefix, version)
+    notes = release_notes(files, prefix, changelog_range(changelog, version, previous))
     latest = latest_flag(prefix)
     if record is None:
         gh('release', 'create', tag, '--repo', repo, '--target', commit,
@@ -254,14 +284,14 @@ def publish(repo, tag, commit, files, prefix):
     if (published['draft'] or published['name'] != tag or published['body'] != notes or len(after) != len(expected) or
             {a['name'] for a in after} != expected.keys() or not all(map(matches, after))):
         raise ValueError(f'Published release {tag} failed readback')
-    print(f'Published {tag} with all three verified assets')
+    print(f'Published {tag} with both verified assets')
 
 
 def republish(repo, tag, files, prefix):
     """Rename the attachments and title of an already published release in place.
 
     The version, tag and target commit stay untouched: only the asset names, the
-    release body and the Latest badge are brought in line with the current rules.
+    Latest badge are brought in line with the current rules; preserve existing notes.
     """
     private_repo(repo)
     existing = releases_for_tag(repo, tag)
@@ -275,7 +305,7 @@ def republish(repo, tag, files, prefix):
     if len(expected) != 2:
         raise ValueError(f'Republishing {tag} must ship exactly two assets')
     before = gh_json(endpoint + '/assets?per_page=100')
-    if any(a['name'] == CHANGELOG_ASSET for a in before):
+    if any(a['name'] == 'CHANGELOG.md' for a in before):
         raise ValueError(f'Legacy renaming is not available for {tag} with a changelog attachment')
     for stale in before:
         if stale['name'] not in expected:
@@ -286,7 +316,7 @@ def republish(repo, tag, files, prefix):
         if not asset or not asset_matches(asset, expected):
             args = ['--clobber'] if asset else []
             gh('release', 'upload', tag, str(next(f for f in files if f.name == name)), '--repo', repo, *args)
-    notes = release_notes(files, prefix)
+    notes = record.get('body') or release_notes(files, prefix)
     latest = latest_flag(prefix)
     gh('release', 'edit', tag, '--repo', repo, '--title', tag, '--notes', notes, f'--latest={latest}')
     published = gh_json(endpoint)
@@ -304,19 +334,23 @@ def finish(prefix, version, out, repo, commit, verify_only):
     filename = analyzer_name(prefix, version)
     tag = release_title(prefix, version)
     source = ROOT / CHANGELOG_SOURCES[prefix]
-    changelog_entry(source.read_text(encoding='utf-8-sig'), version)
-    changelog = out / CHANGELOG_ASSET
-    shutil.copyfile(source, changelog)
+    changelog = source.read_text(encoding='utf-8-sig')
     archive, downloader = out / SSH_ARCHIVE, out / SSH_ASSET_NAME
     gh('release', 'download', SSH_TAG, '--repo', repo, '--pattern', SSH_ARCHIVE, '--output', str(archive), '--clobber')
     extract_ssh(archive, downloader, SSH_DIGEST)
-    files = [out / filename, downloader, changelog]
+    files = [out / filename, downloader]
     for f in files:
         print(f'{f.name} {file_digest(f)}')
     if verify_only:
+        previous = previous_published_version(github_releases(repo), prefix, version)
+        notes = changelog_range(changelog, version, previous)
+        print(f'Changelog headings for {tag}:')
+        for line in notes.splitlines():
+            if line.startswith('## '):
+                print(line)
         print(f'Verified {tag} (no publication)')
     else:
-        publish(repo, tag, commit, files, prefix)
+        publish(repo, tag, commit, files, prefix, changelog)
 
 
 def rename_published(prefix, version, out, repo, verify_only):
@@ -324,7 +358,7 @@ def rename_published(prefix, version, out, repo, verify_only):
 
     The bytes are taken from the existing release, so no rebuild is involved and
     the published analyzer keeps its checksum; only the file name, the release
-    title/body and the Latest badge change.
+    title and the Latest badge change.
     """
     tag = release_title(prefix, version)
     record, = releases_for_tag(repo, tag) or [None]

@@ -22,16 +22,31 @@ class ReleaseRules(unittest.TestCase):
             self.assertEqual(command.call_args.args, ('git', 'show', f'{sha}:release_tools/build_windows.py'))
             self.assertIn('tag=\n', output.read_text(encoding='utf-8'))
 
-    def test_changelog_selects_exact_version(self):
-        text = '# 更新日志\n\n## V2.0.20｜另一版\n\n- 不混入\n\n## V2.0.2（日期）｜本版\n\n- 真实改动\n\n## V2.0.1｜旧版\n\n- 保留在附件\n'
-        self.assertEqual(r.changelog_entry(text, '2.0.2'), '## V2.0.2（日期）｜本版\n\n- 真实改动')
-        for bad in ('2.0.0', '2.0.21'):
-            with self.assertRaises(ValueError):
-                r.changelog_entry(text, bad)
-        with self.assertRaises(ValueError):
-            r.changelog_entry('## V2.0.2\n\n## V2.0.1\n- 旧版', '2.0.2')
+    def test_changelog_selects_all_versions_after_same_edition_release(self):
+        text = ('# 更新日志\n\n## V2.0.20｜未来版\n- 不混入\n\n'
+                '## V2.0.0\n- 中间一版\n\n## V2.0.2（日期）｜本版\n\n- 真实改动\n\n'
+                '## V1.0.14｜上一版\n- 不重复\n\n## V0.0.x｜历史\n- 汇总')
+        releases = [{'tag_name': tag, 'draft': draft, 'prerelease': prerelease}
+                    for tag, draft, prerelease in [
+                        ('CS_V1.0.9', False, False), ('CS_V2.0.2', False, False),
+                        ('Py_V2.0.0', False, False), ('CS_V2.0.0', True, False),
+                        ('CS_V2.0.1', False, True), ('CS_V1.0.14', False, False),
+                        ('CS_V2.0.20', False, False), ('csharp-release-archive', False, False)]]
+        previous = r.previous_published_version(releases, 'CS', '2.0.2')
+        self.assertEqual(previous, '1.0.14')
+        self.assertEqual(r.changelog_range(text, '2.0.2', previous),
+                         '## V2.0.2（日期）｜本版\n\n- 真实改动\n\n## V2.0.0\n- 中间一版')
+        self.assertIsNone(r.previous_published_version(releases, 'Py', '1.0.0'))
+        self.assertIn('V1.0.14', r.changelog_range(text, '2.0.2', None))
 
-    def test_finish_verifies_and_passes_cumulative_changelog(self):
+    def test_changelog_rejects_missing_current_and_invalid_in_range_sections(self):
+        for text in ('## V2.0.20\n- 不是本版', '## V2.0.2\n\n## V2.0.1\n- 旧版',
+                     '## V2.0.2\n- 本版\n## V2.0.1\n## V2.0.0\n- 上次发布',
+                     '## V2.0.2\n- 本版\n## V2.0.1\n- 甲\n## V2.0.1\n- 乙'):
+            with self.subTest(text=text), self.assertRaises(ValueError):
+                r.changelog_range(text, '2.0.2', '2.0.0')
+
+    def test_finish_passes_changelog_for_body_only(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
             source = folder / 'source.md'
@@ -42,9 +57,10 @@ class ReleaseRules(unittest.TestCase):
             with patch.dict(r.CHANGELOG_SOURCES, CS=source), patch.object(r, 'run', return_value='a' * 40), \
                  patch.object(r, 'gh'), patch.object(r, 'extract_ssh'), patch.object(r, 'publish') as publish:
                 r.finish('CS', '2.0.2', folder, 'owner/repo', 'a' * 40, False)
-            files = publish.call_args.args[3]
-            self.assertEqual([f.name for f in files], [r.analyzer_name('CS', '2.0.2'), r.SSH_ASSET_NAME, 'CHANGELOG.md'])
-            self.assertEqual(files[-1].read_bytes(), source.read_bytes())
+            self.assertEqual([f.name for f in publish.call_args.args[3]],
+                             [r.analyzer_name('CS', '2.0.2'), r.SSH_ASSET_NAME])
+            self.assertEqual(publish.call_args.args[-1], text)
+            self.assertFalse((folder / 'CHANGELOG.md').exists())
 
     def test_finish_cli_accepts_workflow_arguments(self):
         args = ['release_version.py', 'finish', '--prefix', 'CS', '--version', '2.0.2',
@@ -103,8 +119,8 @@ class ReleaseRules(unittest.TestCase):
     def test_published_release_never_overwritten(self):
         gh = Mock(return_value={'private': True})
         existing = {'tag_name': 'Py_V2.1.2', 'name': 'Py_V2.1.2', 'draft': False}
-        with patch.object(r, 'gh_json', gh), patch.object(r, 'releases_for_tag', return_value=[existing]), patch.object(r, 'gh') as mutate:
-            r.publish('owner/repo', 'Py_V2.1.2', 'a' * 40, [], 'Py')
+        with patch.object(r, 'gh_json', gh), patch.object(r, 'github_releases', return_value=[existing]), patch.object(r, 'gh') as mutate:
+            r.publish('owner/repo', 'Py_V2.1.2', 'a' * 40, [], 'Py', '')
         mutate.assert_not_called()
 
     def test_asset_names_follow_the_logviewer_rule(self):
@@ -142,52 +158,53 @@ class ReleaseRules(unittest.TestCase):
                 tag = r.release_title(prefix, '1.0.11')
                 draft = {'id': 7, 'tag_name': tag, 'name': tag, 'draft': True, 'target_commitish': 'a' * 40}
                 with tempfile.TemporaryDirectory() as tmp:
-                    files = [Path(tmp) / r.analyzer_name(prefix, '1.0.11'), Path(tmp) / r.SSH_ASSET_NAME, Path(tmp) / r.CHANGELOG_ASSET]
+                    files = [Path(tmp) / r.analyzer_name(prefix, '1.0.11'), Path(tmp) / r.SSH_ASSET_NAME]
                     for f in files:
                         f.write_bytes(f.name.encode())
                     entry = '## V1.0.11\n\n- 本版更新'
-                    files[-1].write_text(entry + '\n\n## V1.0.10\n- 旧版', encoding='utf-8')
+                    previous = {'tag_name': f'{prefix}_V1.0.9', 'draft': False, 'prerelease': False}
+                    entry += '\n\n## V1.0.10\n- 上次发布之后'
+                    changelog = entry + '\n\n## V1.0.9\n- 已发布'
                     draft['body'] = r.release_notes(files, prefix, entry)
                     self.assertIn(entry, draft['body'])
-                    self.assertIn(r.CHANGELOG_ASSET, draft['body'])
-                    self.assertNotIn('V1.0.10', draft['body'])
+                    self.assertNotIn('CHANGELOG.md', draft['body'])
+                    self.assertNotIn('已发布', draft['body'])
                     assets = [dict(name=f.name, state='uploaded', digest=r.file_digest(f), size=f.stat().st_size)
                               for f in files]
                     final = dict(draft, draft=False)
                     responses = [{'private': True}, [], assets, assets, {'private': True}, final, assets]
                     with patch.object(r, 'gh_json', side_effect=responses), \
-                         patch.object(r, 'releases_for_tag', return_value=[draft]), \
+                         patch.object(r, 'github_releases', return_value=[draft, previous]), \
                          patch.object(r, 'gh') as mutate:
-                        r.publish('owner/repo', tag, 'a' * 40, files, prefix)
+                        r.publish('owner/repo', tag, 'a' * 40, files, prefix, changelog)
                     edits = [c for c in mutate.call_args_list if c.args[:2] == ('release', 'edit')]
                     self.assertEqual(len(edits), 1)
                     self.assertIn(expected, edits[0].args)
 
     def test_draft_only_published_after_all_checksums_match(self):
         with tempfile.TemporaryDirectory() as tmp:
-            files = [Path(tmp) / s for s in ('IMTS_LogViewer_Py_V2.1.2.zip', r.SSH_ASSET_NAME, r.CHANGELOG_ASSET)]
+            files = [Path(tmp) / s for s in ('IMTS_LogViewer_Py_V2.1.2.zip', r.SSH_ASSET_NAME)]
             for f in files:
                 f.write_bytes(f.name.encode())
             entry = '## V2.1.2\n\n- 本版更新'
-            files[-1].write_text(entry, encoding='utf-8')
             sha = 'a' * 40
             draft = {'id': 42, 'tag_name': 'Py_V2.1.2', 'name': 'Py_V2.1.2', 'draft': True,
                      'target_commitish': sha, 'body': r.release_notes(files, 'Py', entry)}
             final = dict(draft, draft=False)
             assets = [dict(name=f.name, state='uploaded', digest=r.file_digest(f), size=f.stat().st_size) for f in files]
-            for invalid_index in (0, 1, 2, None):
+            for invalid_index in (0, 1, None):
                 with self.subTest(invalid_index=invalid_index):
                     remote_assets = [dict(a, digest='bad') if i == invalid_index else a for i, a in enumerate(assets)]
                     responses = [{'private': True}, [], remote_assets, remote_assets]
                     if invalid_index is None:
                         responses += [{'private': True}, final, assets]
-                    with patch.object(r, 'gh_json', side_effect=responses), patch.object(r, 'releases_for_tag', return_value=[draft]), patch.object(r, 'gh') as mutate:
+                    with patch.object(r, 'gh_json', side_effect=responses), patch.object(r, 'github_releases', return_value=[draft]), patch.object(r, 'gh') as mutate:
                         if invalid_index is None:
-                            r.publish('owner/repo', draft['tag_name'], sha, files, 'Py')
+                            r.publish('owner/repo', draft['tag_name'], sha, files, 'Py', entry)
                             self.assertTrue(any(c.args[:2] == ('release', 'edit') for c in mutate.call_args_list))
                         else:
                             with self.assertRaises(ValueError):
-                                r.publish('owner/repo', draft['tag_name'], sha, files, 'Py')
+                                r.publish('owner/repo', draft['tag_name'], sha, files, 'Py', entry)
                             self.assertFalse(any(c.args[:2] == ('release', 'edit') for c in mutate.call_args_list))
 
 
