@@ -20,6 +20,7 @@ BRANCHES = {
 }
 CHANGELOG_SOURCES = {'CS': Path('imts_csharp/更新日志.md'), 'Py': Path('src/release_tools/更新日志.md')}
 BUNDLED_CHANGELOG_NAME = '更新日志.md'
+BUNDLED_GUIDE_NAME = '使用说明.md'
 VERSION = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
 SHA = re.compile(r'[0-9a-f]{40}')
 SSH_TAG = 'ssh-log-downloader'
@@ -158,10 +159,12 @@ def verify_analyzer_zip(zip_path, prefix):
         if len(exe_entries) != 1:
             raise ValueError(f'Analyzer ZIP must contain one main EXE, found {exe_entries}')
         exe_dir = exe_entries[0].rpartition('/')[0]
-        changelog_entry = f'{exe_dir}/{BUNDLED_CHANGELOG_NAME}' if exe_dir else BUNDLED_CHANGELOG_NAME
-        info = infos.get(changelog_entry)
-        if info is None or info.file_size <= 0:
-            raise ValueError(f'Analyzer ZIP must bundle non-empty {changelog_entry} alongside {exe_entries[0]}')
+        required_docs = (BUNDLED_CHANGELOG_NAME, BUNDLED_GUIDE_NAME) if prefix == 'CS' else (BUNDLED_CHANGELOG_NAME,)
+        for doc_name in required_docs:
+            doc_entry = f'{exe_dir}/{doc_name}' if exe_dir else doc_name
+            info = infos.get(doc_entry)
+            if info is None or info.file_size <= 0:
+                raise ValueError(f'Analyzer ZIP must bundle non-empty {doc_entry} alongside {exe_entries[0]}')
 
 
 def build(prefix, version, out):
@@ -178,7 +181,7 @@ def build(prefix, version, out):
             '-p:PublishSingleFile=false', '-p:DebugType=none', '-p:DebugSymbols=false', '-o', str(dest))
         for filename in ('Start-Safe.cmd', 'IMTS_HostDiag.cmd'):
             shutil.copy2(desk / filename, dest / filename)
-        for filename in ('IMTS.LogWorkbench.exe', BUNDLED_CHANGELOG_NAME, 'coreclr.dll'):
+        for filename in ('IMTS.LogWorkbench.exe', BUNDLED_CHANGELOG_NAME, BUNDLED_GUIDE_NAME, 'coreclr.dll'):
             if not (dest / filename).is_file():
                 raise ValueError(f'Incomplete C# package: missing {filename}')
         files = sorted(f for f in dest.rglob('*') if f.is_file())

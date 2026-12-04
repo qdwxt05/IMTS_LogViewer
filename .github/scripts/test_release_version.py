@@ -334,6 +334,7 @@ class ReleaseRules(unittest.TestCase):
             with ZipFile(cs_ok, 'w') as z:
                 z.writestr('IMTS_LogViewer/IMTS.LogWorkbench.exe', b'MZ')
                 z.writestr('IMTS_LogViewer/更新日志.md', '# 更新日志\n'.encode('utf-8'))
+                z.writestr('IMTS_LogViewer/使用说明.md', '# 使用说明\n'.encode('utf-8'))
             r.verify_analyzer_zip(cs_ok, 'CS')
 
             py_ok = base / 'py_ok.zip'
@@ -344,8 +345,12 @@ class ReleaseRules(unittest.TestCase):
 
             bad_cases = [
                 ('CS', {'IMTS_LogViewer/IMTS.LogWorkbench.exe': b'MZ'}),
-                ('CS', {'IMTS_LogViewer/IMTS.LogWorkbench.exe': b'MZ', '更新日志.md': b'# wrong dir'}),
-                ('CS', {'IMTS_LogViewer/IMTS.LogWorkbench.exe': b'MZ', 'IMTS_LogViewer/更新日志.md': b''}),
+                ('CS', {'IMTS_LogViewer/IMTS.LogWorkbench.exe': b'MZ', 'IMTS_LogViewer/更新日志.md': b'# only changelog'}),
+                ('CS', {'IMTS_LogViewer/IMTS.LogWorkbench.exe': b'MZ', 'IMTS_LogViewer/使用说明.md': b'# only guide'}),
+                ('CS', {'IMTS_LogViewer/IMTS.LogWorkbench.exe': b'MZ', '更新日志.md': b'# wrong dir', 'IMTS_LogViewer/使用说明.md': b'# guide'}),
+                ('CS', {'IMTS_LogViewer/IMTS.LogWorkbench.exe': b'MZ', 'IMTS_LogViewer/更新日志.md': b'# log', '使用说明.md': b'# wrong dir'}),
+                ('CS', {'IMTS_LogViewer/IMTS.LogWorkbench.exe': b'MZ', 'IMTS_LogViewer/更新日志.md': b'', 'IMTS_LogViewer/使用说明.md': b'# guide'}),
+                ('CS', {'IMTS_LogViewer/IMTS.LogWorkbench.exe': b'MZ', 'IMTS_LogViewer/更新日志.md': b'# log', 'IMTS_LogViewer/使用说明.md': b''}),
                 ('Py', {'IMTS_日志分析软件_V2.1.2.exe': b'MZ'}),
                 ('Py', {'IMTS_日志分析软件_V2.1.2.exe': b'MZ', 'docs/更新日志.md': b'# wrong dir'}),
                 ('Py', {'IMTS_日志分析软件_V2.1.2.exe': b'MZ', '更新日志.md': b''}),
@@ -376,6 +381,7 @@ class ReleaseRules(unittest.TestCase):
                     (out_dir / 'IMTS.LogWorkbench.exe').write_bytes(b'MZ')
                     (out_dir / 'coreclr.dll').write_bytes(b'MZ')
                     (out_dir / '更新日志.md').write_text('# C# 更新日志\n', encoding='utf-8')
+                    (out_dir / '使用说明.md').write_text('# C# 使用说明\n', encoding='utf-8')
                 elif any('build_windows.py' in str(a) for a in args):
                     stage_dir = Path(args[args.index('--out') + 1]) / f"V{args[args.index('--version') + 1]}"
                     stage_dir.mkdir(parents=True, exist_ok=True)
@@ -392,6 +398,7 @@ class ReleaseRules(unittest.TestCase):
                 names = set(z.namelist())
                 self.assertIn('IMTS_LogViewer/IMTS.LogWorkbench.exe', names)
                 self.assertIn('IMTS_LogViewer/更新日志.md', names)
+                self.assertIn('IMTS_LogViewer/使用说明.md', names)
             with ZipFile(py_out / 'IMTS_LogViewer_Py_V2.1.2.zip') as z:
                 names = set(z.namelist())
                 self.assertEqual(names, {'IMTS_日志分析软件_V2.1.2.exe', '更新日志.md'})

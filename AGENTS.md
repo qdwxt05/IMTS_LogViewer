@@ -14,8 +14,8 @@
 # 本机发布
 
 - 发布根目录为 `local_data/releases/`，直接分 `CSharp/`、`Python/`，不建 `发布/` 中间层。该目录不进入 Git。
-- 每次打包（C# / Python，本机与 GitHub Actions 均生效）必须在压缩包内附带对应版本线的非空 `更新日志.md`，且与主 `.exe` 位于同一目录（C# 为 `IMTS_LogViewer/更新日志.md`，Python 为与便携 `.exe` 同级的 `更新日志.md`）；本机版本目录 `Vx.y.z/` 同样保留同级 `更新日志.md`。打包脚本强制校验，缺失、为空或路径不一致时直接中止。
-- 每次本机 C# 发版（V2.0.8 起）同时交付 `local_data/releases/CSharp/release/IMTS_LogViewer.zip`（附 `latest-cs.json`）和 `local_data/releases/CSharp/Vx.y.z/`，后者必须含可直接执行的 `IMTS.LogWorkbench.exe`、`更新日志.md`、运行时和所有依赖，不能只放 EXE；不修改历史已发版本。
+- 每次打包（C# / Python，本机与 GitHub Actions 均生效）必须在压缩包内附带对应版本线的非空 `更新日志.md`，且与主 `.exe` 位于同一目录（C# 为 `IMTS_LogViewer/更新日志.md` 并同时附带同级非空 `IMTS_LogViewer/使用说明.md`，Python 为与便携 `.exe` 同级的 `更新日志.md`）；本机版本目录 `Vx.y.z/` 同样保留同级随包文档。打包脚本强制校验，缺失、为空或路径不一致时直接中止。
+- 每次本机 C# 发版（V2.0.8 起）同时交付 `local_data/releases/CSharp/release/IMTS_LogViewer.zip`（附 `latest-cs.json`）和 `local_data/releases/CSharp/Vx.y.z/`，后者必须含可直接执行的 `IMTS.LogWorkbench.exe`、`更新日志.md`、`使用说明.md`、运行时和所有依赖，不能只放 EXE；不修改历史已发版本。
 - 优先运行 `tools/Publish-CSharpLocal.ps1`；不覆盖已有版本。Python 本机版本目录和 ZIP 分别放在 `local_data/releases/Python/Vx.y.z/`、`local_data/releases/Python/release/`。
 - 每次本机发版成功后刷新项目根目录的 `IMTS Python.lnk`、`IMTS CSharp.lnk`，按各自目录中可运行的最高版本设置目标。手动放入本机版本后运行 `tools/Update-LocalShortcuts.ps1`；快捷方式不进入 Git。
 
