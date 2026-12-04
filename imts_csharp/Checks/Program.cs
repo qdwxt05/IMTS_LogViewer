@@ -18,6 +18,7 @@ static void CheckTraceIndex(){
 if (args.Length == 0) throw new ArgumentException("Supply comparison rows as a TSV file.");
 if(args[0]=="--trace-index"){CheckTraceIndex();Console.WriteLine("PASS: trace index extrema, plateaus, singleton runs and gaps");return;}
 if(args[0]=="--device-classification"){DeviceChecks.Run(args.Skip(1).ToArray());return;}
+if(args[0]=="--update-service"){UpdateChecks.Run();return;}
 if(args[0]=="--dual-rulers"){
     var dual=new TrendWindow(0,100,0,dualRulers:true);
     Check(dual.DualRulers&&dual.ActiveRuler==1&&dual.Cursor==0&&dual.PassiveCursor==100,"distinct ruler defaults");
@@ -58,8 +59,12 @@ if(args[0]=="--monitor-drag"){
 if(args[0]=="--raw-names"){
     Check(Layout.Fields.All(f=>SignalDirectory.Raw(f).DisplayName==f.Name),"all raw fields keep their complete original identifier");
     var mover=SignalDirectory.Resolve("mover/3/nCuPos")!;
+    var line0Mover=SignalDirectory.Resolve("line0_mover/3/nCuPos")!;
+    var line1Mover=SignalDirectory.Resolve("line1_mover/3/nCuPos")!;
     var station=SignalDirectory.Resolve("station/2/nStationID")!;
     Check(mover.DisplayName=="nCuPos"&&mover.DisplayLabel=="动子3 · nCuPos"&&station.DisplayName=="nStationID","dynamic devices use the original member without pretending to be a fixed slot");
+    Check(line0Mover.Category=="线体0-动子数据"&&line0Mover.DisplayName=="nCuPos"&&line0Mover.DisplayLabel=="线体0 · 动子3 · nCuPos"&&line0Mover.Slots!.Length==8&&line0Mover.Slots.All(s=>s.Value.Name.StartsWith("line0_mover")),"line 0 mover binds only line 0 mover slots");
+    Check(line1Mover.Category=="线体1-动子数据"&&line1Mover.DisplayName=="nCuPos"&&line1Mover.DisplayLabel=="线体1 · 动子3 · nCuPos"&&line1Mover.Slots!.Length==8&&line1Mover.Slots.All(s=>s.Value.Name.StartsWith("line3_mover")),"line 1 mover binds only line 3 mover slots");
     var io=SignalDirectory.Resolve("entry/2/nStep")!;
     var separate=SignalDirectory.Resolve("entry/2/slot1/nStep")!;
     Check(io.DisplayName=="nStep"&&io.SlotHint==""&&separate.DisplayName=="nStep"&&separate.SlotHint==" · 槽1","conflicts retain original member names with separate slot hint");

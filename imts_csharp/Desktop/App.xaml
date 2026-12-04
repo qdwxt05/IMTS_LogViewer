@@ -225,6 +225,45 @@
    </Setter>
   </Style>
 
+  <!-- 目录与按类分组动子号可折叠分组头 -->
+  <Style x:Key="GroupFoldExpander" TargetType="Expander">
+   <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+   <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+   <Setter Property="Margin" Value="0,0,0,1"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Expander">
+      <StackPanel>
+       <Border x:Name="HeaderHost" Background="{StaticResource SurfaceSoft}" BorderBrush="{StaticResource GridLine}" BorderThickness="0,0,0,1" Padding="4,4,6,4">
+        <Grid>
+         <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+         <ToggleButton x:Name="ExpanderToggle" IsChecked="{Binding IsExpanded, Mode=TwoWay, RelativeSource={RelativeSource TemplatedParent}}" Width="18" Height="18" VerticalAlignment="Center" Margin="0,0,2,0" Cursor="Hand" Focusable="False">
+          <ToggleButton.Template>
+           <ControlTemplate TargetType="ToggleButton">
+            <Border Background="Transparent">
+             <Path x:Name="Arrow" Data="M 4,2.5 L 8,6 L 4,9.5" Stroke="{StaticResource Muted}" StrokeThickness="1.5" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+             <Trigger Property="IsChecked" Value="True"><Setter TargetName="Arrow" Property="Data" Value="M 2.5,4 L 6,8 L 9.5,4"/></Trigger>
+             <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="Arrow" Property="Stroke" Value="{StaticResource Accent}"/></Trigger>
+            </ControlTemplate.Triggers>
+           </ControlTemplate>
+          </ToggleButton.Template>
+         </ToggleButton>
+         <ContentPresenter Grid.Column="1" ContentSource="Header" VerticalAlignment="Center"/>
+        </Grid>
+       </Border>
+       <ContentPresenter x:Name="ExpandSite" Visibility="Collapsed"/>
+      </StackPanel>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsExpanded" Value="True"><Setter TargetName="ExpandSite" Property="Visibility" Value="Visible"/></Trigger>
+       <Trigger SourceName="HeaderHost" Property="IsMouseOver" Value="True"><Setter TargetName="HeaderHost" Property="Background" Value="{StaticResource SurfaceHover}"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+
   <!-- 已添加变量子项样式 -->
   <Style x:Key="MonitorItemRowStyle" TargetType="ListBoxItem">
    <Setter Property="HorizontalContentAlignment" Value="Stretch"/>

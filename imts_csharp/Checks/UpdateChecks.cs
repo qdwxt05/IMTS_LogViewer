@@ -1,0 +1,165 @@
+using System.IO.Compression;
+using System.Net;
+using System.Net.Http;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Imts;
+
+static class UpdateChecks {
+    static void Check(bool ok, string message) { if (!ok) throw new Exception(message); }
+
+    sealed class FakeHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler {
+        public List<string> Urls { get; } = [];
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) {
+            Urls.Add(request.RequestUri!.ToString());
+            return Task.FromResult(respond(request));
+        }
+    }
+
+    static byte[] BuildZip((string Path, string Text)[] entries) {
+        using var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true)) {
+            foreach (var (path, text) in entries) {
+                var e = zip.CreateEntry(path);
+                using var w = new StreamWriter(e.Open(), new UTF8Encoding(false));
+                w.Write(text);
+            }
+        }
+        return ms.ToArray();
+    }
+
+    public static void Run() {
+        // 1. Semantic version parsing & comparison
+        Check(UpdateService.IsNewer("CS_V2.0.10", "2.0.9"), "numeric patch comparison treats 2.0.10 > 2.0.9");
+        Check(!UpdateService.IsNewer("CS_V2.0.8", "2.0.8+abc123"), "same version with git metadata is not newer");
+        Check(!UpdateService.IsNewer("2.0.7", "2.0.8"), "older version is not newer");
+        Check(UpdateService.Mirrors.SequenceEqual(new[] {
+            "https://gh.dpik.top", "https://gh-proxy.com", "https://hk.gh-proxy.com", "https://edgeone.gh-proxy.com"
+        }), "mirrors keep exact user-specified order");
+
+        var validZip = BuildZip([
+            ("IMTS_LogViewer/IMTS.LogWorkbench.exe", "MZ-exe"),
+            ("IMTS_LogViewer/coreclr.dll", "MZ-coreclr"),
+            ("IMTS_LogViewer/更新日志.md", "## V2.0.9\n- 测试")
+        ]);
+        var validSha = Convert.ToHexString(SHA256.HashData(validZip)).ToLowerInvariant();
+        var badZip = BuildZip([("IMTS_LogViewer/readme.txt", "incomplete")]);
+        var manifestJson = JsonSerializer.Serialize(new {
+            version = "2.0.9",
+            tag = "CS_V2.0.9",
+            asset = "IMTS_LogViewer.zip",
+            size = validZip.Length,
+            sha256 = validSha,
+            notes = "## V2.0.9\n- 新增更新测试"
+        });
+        var githubApiJson = JsonSerializer.Serialize(new {
+            tag_name = "CS_V2.0.9",
+            draft = false,
+            html_url = "https://github.com/qdwxt05/IMTS_LogViewer/releases/tag/CS_V2.0.9",
+            body = "## V2.0.9\n- 直连正文\n\n<!-- managed-by-imts-release-workflow -->",
+            assets = new[] {
+                new {
+                    name = "IMTS_LogViewer.zip",
+                    size = validZip.Length,
+                    digest = $"sha256:{validSha}",
+                    browser_download_url = "https://github.com/qdwxt05/IMTS_LogViewer/releases/download/CS_V2.0.9/IMTS_LogViewer.zip"
+                }
+            }
+        });
+
+        // 2. Direct GitHub API succeeds
+        var directHandler = new FakeHandler(req => {
+            if (req.RequestUri!.ToString() == UpdateService.ApiLatestUrl)
+                return new(HttpStatusCode.OK) { Content = new StringContent(githubApiJson, Encoding.UTF8, "application/json") };
+            return new(HttpStatusCode.NotFound);
+        });
+        using (var svc = new UpdateService(directHandler, TimeSpan.FromSeconds(2))) {
+            var info = svc.CheckAsync("2.0.8").GetAwaiter().GetResult();
+            Check(info.HasUpdate && info.LatestVersion == "2.0.9" && info.PreferredMirror is null &&
+                  info.SourceLabel == "直连 GitHub" && info.AssetName == "IMTS_LogViewer.zip" &&
+                  info.Sha256 == validSha && !info.Notes.Contains("managed-by-imts"),
+                  "direct GitHub latest release check parses tag, asset, digest and cleaned notes");
+        }
+
+        // 3. Direct fails -> falls back through gh.dpik.top, gh-proxy.com -> succeeds on hk.gh-proxy.com via latest-cs.json
+        var mirrorHandler = new FakeHandler(req => {
+            string u = req.RequestUri!.ToString();
+            if (u == $"https://hk.gh-proxy.com/{UpdateService.ManifestLatestUrl}")
+                return new(HttpStatusCode.OK) { Content = new StringContent(manifestJson, Encoding.UTF8, "application/json") };
+            return new(HttpStatusCode.BadGateway);
+        });
+        UpdateInfo mirrorInfo;
+        using (var svc = new UpdateService(mirrorHandler, TimeSpan.FromSeconds(2))) {
+            mirrorInfo = svc.CheckAsync("2.0.8").GetAwaiter().GetResult();
+            Check(mirrorInfo.HasUpdate && mirrorInfo.PreferredMirror == "https://hk.gh-proxy.com" &&
+                  mirrorInfo.SourceLabel == "hk.gh-proxy.com" && mirrorInfo.Sha256 == validSha,
+                  "falls back across mirrors to hk.gh-proxy.com manifest");
+            Check(mirrorHandler.Urls.Any(u => u.StartsWith("https://gh.dpik.top/", StringComparison.Ordinal)) &&
+                  mirrorHandler.Urls.Any(u => u.StartsWith("https://gh-proxy.com/", StringComparison.Ordinal)) &&
+                  !mirrorHandler.Urls.Any(u => u.StartsWith("https://edgeone.gh-proxy.com/", StringComparison.Ordinal)),
+                  "tries mirrors strictly in order and stops on first hit");
+        }
+
+        // 4. All 5 channels fail -> clean error
+        var deadHandler = new FakeHandler(_ => new(HttpStatusCode.ServiceUnavailable));
+        using (var svc = new UpdateService(deadHandler, TimeSpan.FromSeconds(2))) {
+            bool threw = false;
+            try { svc.CheckAsync("2.0.8").GetAwaiter().GetResult(); } catch (InvalidOperationException) { threw = true; }
+            Check(threw && deadHandler.Urls.Any(u => u.StartsWith("https://edgeone.gh-proxy.com/", StringComparison.Ordinal)),
+                  "all 5 channels attempted before reporting failure");
+        }
+
+        // 5. Download: winning mirror returns tampered bytes (SHA-256 mismatch) -> skips to next mirror with valid ZIP
+        var tmpDir = Directory.CreateTempSubdirectory("imts-upd-test-");
+        try {
+            var dlHandler = new FakeHandler(req => {
+                string u = req.RequestUri!.ToString();
+                if (u.StartsWith("https://hk.gh-proxy.com/", StringComparison.Ordinal))
+                    return new(HttpStatusCode.OK) { Content = new ByteArrayContent(badZip) };
+                if (u.StartsWith("https://gh.dpik.top/", StringComparison.Ordinal))
+                    return new(HttpStatusCode.OK) { Content = new ByteArrayContent(validZip) };
+                return new(HttpStatusCode.BadGateway);
+            });
+            using var svc = new UpdateService(dlHandler, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5));
+            var dl = svc.DownloadAsync(mirrorInfo, tmpDir.FullName).GetAwaiter().GetResult();
+            Check(dl.SourceLabel == "gh.dpik.top" && dl.Sha256 == validSha && File.Exists(dl.ZipPath),
+                  "tampered mirror download fails SHA-256 and automatically fails over to valid mirror");
+            Check(Directory.GetFiles(tmpDir.FullName, "*.part").Length == 0, "failed partial download files are cleaned up");
+
+            // 6. Safe extraction strips top-level IMTS_LogViewer/ and verifies core files
+            string stage = Path.Combine(tmpDir.FullName, "stage");
+            UpdateService.ExtractVerifiedPackage(dl.ZipPath, stage);
+            Check(File.Exists(Path.Combine(stage, "IMTS.LogWorkbench.exe")) &&
+                  File.Exists(Path.Combine(stage, "coreclr.dll")) &&
+                  File.Exists(Path.Combine(stage, "更新日志.md")),
+                  "extraction strips shared top-level IMTS_LogViewer folder");
+
+            // 7. Zip-slip rejection
+            string evilZipPath = Path.Combine(tmpDir.FullName, "evil.zip");
+            File.WriteAllBytes(evilZipPath, BuildZip([
+                ("IMTS_LogViewer/IMTS.LogWorkbench.exe", "x"),
+                ("IMTS_LogViewer/coreclr.dll", "x"),
+                ("IMTS_LogViewer/../../escaped.txt", "boom")
+            ]));
+            bool slipBlocked = false;
+            try { UpdateService.ExtractVerifiedPackage(evilZipPath, Path.Combine(tmpDir.FullName, "evil-stage")); }
+            catch (InvalidDataException) { slipBlocked = true; }
+            Check(slipBlocked, "zip-slip path traversal is rejected");
+
+            // 8. Apply script writes UTF-8 with BOM and preserves IMTS_显示配置.json
+            string scriptPath = Path.Combine(tmpDir.FullName, "apply.ps1");
+            string installDir = Path.Combine(tmpDir.FullName, "磁驱日志分析", "V2.0.8");
+            UpdateService.WriteApplyScript(scriptPath, 999999, stage, installDir, "IMTS.LogWorkbench.exe", dl.ZipPath);
+            byte[] scriptBytes = File.ReadAllBytes(scriptPath);
+            Check(scriptBytes.Length >= 3 && scriptBytes[0] == 0xEF && scriptBytes[1] == 0xBB && scriptBytes[2] == 0xBF,
+                  "PowerShell 5.1 apply script uses UTF-8 BOM for Chinese paths");
+            string scriptText = File.ReadAllText(scriptPath, Encoding.UTF8);
+            Check(scriptText.Contains("IMTS_显示配置.json") && scriptText.Contains("磁驱日志分析"),
+                  "apply script protects user configuration and preserves Chinese paths");
+        } finally {
+            tmpDir.Delete(true);
+        }
+        Console.WriteLine("PASS: update version compare, direct & 4-mirror fallback, SHA-256 tamper failover, safe extract and UTF-8 BOM apply script");
+    }
+}

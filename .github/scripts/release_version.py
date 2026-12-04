@@ -26,6 +26,8 @@ SSH_ARCHIVE = 'SSHLogDownloader-win-x64.zip'
 SSH_SOURCE_NAME = 'SSH日志下载器.exe'
 SSH_ASSET_NAME = 'SSHLogDownloader-win-x64.exe'
 SSH_DIGEST = 'sha256:dd578292a68d325d826d8c417609af2363733c0f0d255cec16a896e9b72210f6'
+CS_ASSET_NAME = 'IMTS_LogViewer.zip'
+CS_MANIFEST_NAME = 'latest-cs.json'
 EDITION_LABEL = {'CS': 'C# .NET 8', 'Py': 'Python'}
 # Only the C# edition carries GitHub's "Latest" badge; Python releases are always marked
 # non-latest so a later Python publication can never steal the badge from C#.
@@ -90,7 +92,26 @@ def analyzer_name(prefix, version):
     version_parts(version)
     if prefix not in EDITION_LABEL:
         raise ValueError('Invalid edition prefix')
-    return f'IMTS_LogViewer_{prefix}_V{version}.zip'
+    return CS_ASSET_NAME if prefix == 'CS' else f'IMTS_LogViewer_{prefix}_V{version}.zip'
+
+
+def manifest_name(prefix):
+    if prefix not in EDITION_LABEL:
+        raise ValueError('Invalid edition prefix')
+    return CS_MANIFEST_NAME if prefix == 'CS' else None
+
+
+def write_manifest(path, tag, version, analyzer_file, notes):
+    payload = {
+        'version': version,
+        'tag': tag,
+        'asset': analyzer_file.name,
+        'size': analyzer_file.stat().st_size,
+        'sha256': file_digest(analyzer_file).removeprefix('sha256:'),
+        'notes': notes,
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')
+    return path
 
 
 def release_title(prefix, version):
@@ -228,15 +249,18 @@ def changelog_range(text, version, previous):
 
 def release_notes(files, prefix, entry=None):
     changes = f'\n{entry}\n' if entry else ''
+    extra = f'- `{CS_MANIFEST_NAME}`：客户端自动检查更新元数据（含版本号与 SHA-256）。\n' if manifest_name(prefix) else ''
     return (f'IMTS 磁驱日志分析器 · {EDITION_LABEL[prefix]} Windows x64。\n\n'
             f'- `{files[0].name}`：分析器发布包。\n'
             f'- `{SSH_ASSET_NAME}`：独立 SSH 日志下载器，无需解压。\n'
+            f'{extra}'
             f'{changes}\n<!-- managed-by-imts-release-workflow -->')
 
 
-def private_repo(repo):
-    if gh_json(f'repos/{repo}').get('private') is not True:
-        raise ValueError('Automatic publication requires a private repository')
+def verify_repo(repo):
+    info = gh_json(f'repos/{repo}')
+    if not isinstance(info, dict) or (info.get('full_name') and info['full_name'].lower() != repo.lower()):
+        raise ValueError(f'Unable to verify target repository: {repo}')
 
 
 def expected_assets(files):
@@ -249,7 +273,7 @@ def asset_matches(asset, expected):
 
 
 def publish(repo, tag, commit, files, prefix, changelog):
-    private_repo(repo)
+    verify_repo(repo)
     releases = github_releases(repo)
     existing = [release for release in releases if release['tag_name'] == tag]
     if len(existing) > 1:
@@ -266,7 +290,12 @@ def publish(repo, tag, commit, files, prefix, changelog):
     if [f.name for f in files] != required:
         raise ValueError(f'{tag} requires the analyzer and SSH downloader')
     previous = previous_published_version(releases, prefix, version)
-    notes = release_notes(files, prefix, changelog_range(changelog, version, previous))
+    entry = changelog_range(changelog, version, previous)
+    notes = release_notes(files, prefix, entry)
+    upload_files = list(files)
+    manifest = manifest_name(prefix)
+    if manifest:
+        upload_files.append(write_manifest(files[0].parent / manifest, tag, version, files[0], entry))
     latest = latest_flag(prefix)
     if record is None:
         gh('release', 'create', tag, '--repo', repo, '--target', commit,
@@ -275,7 +304,7 @@ def publish(repo, tag, commit, files, prefix, changelog):
     if not record['draft'] or record['target_commitish'] != commit or record['name'] != tag or record['body'] != notes:
         raise ValueError(f'Refusing to change an unrelated draft: {tag}')
     endpoint = f'repos/{repo}/releases/{record["id"]}'
-    expected = expected_assets(files)
+    expected = expected_assets(upload_files)
 
     def matches(asset):
         return asset_matches(asset, expected)
@@ -283,7 +312,7 @@ def publish(repo, tag, commit, files, prefix, changelog):
     assets = {a['name']: a for a in gh_json(endpoint + '/assets?per_page=100')}
     if assets.keys() - expected.keys():
         raise ValueError(f'Unexpected attachments in draft: {tag}')
-    for file in files:
+    for file in upload_files:
         asset = assets.get(file.name)
         if not asset or not matches(asset):
             args = ['--clobber'] if asset else []
@@ -291,7 +320,7 @@ def publish(repo, tag, commit, files, prefix, changelog):
     verified = gh_json(endpoint + '/assets?per_page=100')
     if len(verified) != len(expected) or {a['name'] for a in verified} != expected.keys() or not all(map(matches, verified)):
         raise ValueError(f'Attachment checksum mismatch; {tag} left as a draft')
-    private_repo(repo)
+    verify_repo(repo)
     gh('release', 'edit', tag, '--repo', repo, '--draft=false', f'--latest={latest}')
     for delay in (*READBACK_DELAYS[:3], None):
         published = gh_json(endpoint)
@@ -303,7 +332,7 @@ def publish(repo, tag, commit, files, prefix, changelog):
     if (published['draft'] or published['name'] != tag or published['body'] != notes or len(after) != len(expected) or
             {a['name'] for a in after} != expected.keys() or not all(map(matches, after))):
         raise ValueError(f'Published release {tag} failed readback')
-    print(f'Published {tag} with both verified assets')
+    print(f'Published {tag} with {len(upload_files)} verified assets')
 
 
 def republish(repo, tag, files, prefix):
@@ -312,7 +341,7 @@ def republish(repo, tag, files, prefix):
     The version, tag and target commit stay untouched: only the asset names, the
     Latest badge are brought in line with the current rules; preserve existing notes.
     """
-    private_repo(repo)
+    verify_repo(repo)
     existing = releases_for_tag(repo, tag)
     if len(existing) != 1:
         raise ValueError(f'Expected exactly one release for {tag}, found {len(existing)}')
@@ -363,6 +392,10 @@ def finish(prefix, version, out, repo, commit, verify_only):
     if verify_only:
         previous = previous_published_version(github_releases(repo), prefix, version)
         notes = changelog_range(changelog, version, previous)
+        manifest = manifest_name(prefix)
+        if manifest:
+            mf = write_manifest(out / manifest, tag, version, files[0], notes)
+            print(f'{mf.name} {file_digest(mf)}')
         print(f'Changelog headings for {tag}:')
         for line in notes.splitlines():
             if line.startswith('## '):

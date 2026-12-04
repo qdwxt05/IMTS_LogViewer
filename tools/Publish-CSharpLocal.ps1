@@ -11,9 +11,10 @@ if($version -notmatch '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'){thr
 $local=Join-Path $repo 'local_data/releases/CSharp'
 $release=Join-Path $local 'release'
 $versionDir=Join-Path $local "V$version"
-$base="IMTS_LogViewer_CS_V$version"
+$base='IMTS_LogViewer'
 $zip=Join-Path $release "$base.zip"
-if((Test-Path -LiteralPath $versionDir) -or (Test-Path -LiteralPath $zip)){throw "Version $version already exists. No files changed."}
+$manifest=Join-Path $release 'latest-cs.json'
+if(Test-Path -LiteralPath $versionDir){throw "Version $version already exists. No files changed."}
 [void][IO.Directory]::CreateDirectory($release)
 $stage=Join-Path $local ('.stage-'+[guid]::NewGuid().ToString('N'))
 [void][IO.Directory]::CreateDirectory($stage)
@@ -37,13 +38,17 @@ try {
     } finally {$outZip.Dispose()}
     $archive=[IO.Compression.ZipFile]::OpenRead($stageZip)
     try {if(!$archive.GetEntry("$base/IMTS.LogWorkbench.exe")){throw 'Invalid ZIP root.'}}finally{$archive.Dispose()}
+    $hash=(Get-FileHash -LiteralPath $stageZip -Algorithm SHA256).Hash.ToLowerInvariant()
+    $zipSize=(Get-Item -LiteralPath $stageZip).Length
     [IO.Directory]::Move($payload,$versionDir)
+    if(Test-Path -LiteralPath $zip){Remove-Item -LiteralPath $zip -Force}
     [IO.File]::Move($stageZip,$zip)
     [IO.Directory]::Delete($stage,$false)
-    $hash=(Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash.ToLowerInvariant()
-    Add-Content -LiteralPath (Join-Path $local 'SHA256SUMS.txt') -Value "$hash  release/$base.zip" -Encoding utf8
+    $meta=[ordered]@{version=$version;tag="CS_V$version";asset="$base.zip";size=$zipSize;sha256=$hash} | ConvertTo-Json -Depth 3
+    [IO.File]::WriteAllText($manifest,$meta+"`n",(New-Object System.Text.UTF8Encoding($false)))
+    Add-Content -LiteralPath (Join-Path $local 'SHA256SUMS.txt') -Value "$hash  release/$base.zip # V$version" -Encoding utf8
     & (Join-Path $PSScriptRoot 'Update-LocalShortcuts.ps1') -ProjectRoot $repo
-    Get-Item -LiteralPath $versionDir,$zip
+    Get-Item -LiteralPath $versionDir,$zip,$manifest
 } catch {
     if(Test-Path -LiteralPath $stage){Write-Warning "Staged files retained at $stage"}
     throw

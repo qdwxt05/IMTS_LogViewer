@@ -92,9 +92,17 @@
   <!-- 二级工具栏（按功能三分组） -->
   <StackPanel Grid.Row="1" Margin="1,0,1,8">
    <DockPanel>
-    <Button x:Name="ConfigButton" DockPanel.Dock="Right" Content="配置 ▾" Click="OpenConfigMenu" VerticalAlignment="Top" Height="28" Padding="10,0" Margin="0">
-     <Button.ContextMenu><ContextMenu><MenuItem Header="备份配置…" Click="BackupConfig"/><MenuItem Header="恢复配置…" Click="RestoreConfig"/></ContextMenu></Button.ContextMenu>
-    </Button>
+    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+     <Button x:Name="UpdateButton" Height="28" Padding="10,0" Margin="0,0,6,0" Click="CheckUpdates" ToolTip="检查 GitHub 最新版本" AutomationProperties.Name="检查更新">
+      <StackPanel Orientation="Horizontal">
+       <Ellipse x:Name="UpdateBadgeDot" Width="7" Height="7" Fill="{StaticResource Accent}" Margin="0,0,6,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+       <TextBlock x:Name="UpdateButtonText" Text="检查更新" VerticalAlignment="Center"/>
+      </StackPanel>
+     </Button>
+     <Button x:Name="ConfigButton" Content="配置 ▾" Click="OpenConfigMenu" Height="28" Padding="10,0" Margin="0">
+      <Button.ContextMenu><ContextMenu><MenuItem Header="备份配置…" Click="BackupConfig"/><MenuItem Header="恢复配置…" Click="RestoreConfig"/></ContextMenu></Button.ContextMenu>
+     </Button>
+    </StackPanel>
     <WrapPanel VerticalAlignment="Center">
      <TextBlock Text="数据源" VerticalAlignment="Center" Margin="0,0,6,0" FontSize="12.5" Foreground="{StaticResource Muted}"/>
      <ComboBox Style="{StaticResource WorkbenchSelect}" x:Name="SourcePicker" DisplayMemberPath="Caption" Width="206" SelectionChanged="SourceChanged" Margin="0,0,10,0"/>
@@ -135,7 +143,10 @@
          </TextBlock>
          <Border Margin="0,0,6,0" Padding="4,1" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="4" BorderThickness="1" BorderBrush="{StaticResource Border}" Background="{StaticResource SurfaceSoft}" IsHitTestVisible="False"><TextBlock x:Name="SearchShortcutHint" Text="Ctrl+F" FontFamily="Consolas" FontSize="10" Foreground="{StaticResource Muted}"/></Border>
         </Grid>
-        <ComboBox Style="{StaticResource WorkbenchSelect}" x:Name="CategoryPicker" Margin="0,0,0,5" SelectionChanged="CategoryChanged" AutomationProperties.Name="变量分类"/>
+        <DockPanel Margin="0,0,0,5">
+         <Button x:Name="DirectoryFoldButton" DockPanel.Dock="Right" Content="全部展开" Visibility="Collapsed" Padding="8,3" FontSize="11.5" Margin="5,0,0,0" Click="ToggleAllDirectoryMovers" ToolTip="展开或折叠当前线体全部动子分组"/>
+         <ComboBox Style="{StaticResource WorkbenchSelect}" x:Name="CategoryPicker" SelectionChanged="CategoryChanged" AutomationProperties.Name="变量分类"/>
+        </DockPanel>
        </StackPanel>
        <StackPanel DockPanel.Dock="Bottom" Margin="0,5,0,0">
         <Border BorderBrush="{StaticResource GridLine}" BorderThickness="0,1,0,0" Padding="0,6,0,0">
@@ -150,6 +161,29 @@
         </Border>
        </StackPanel>
        <ListBox x:Name="DirectoryList" ItemContainerStyle="{StaticResource DirectoryRowStyle}" SelectionMode="Extended" SelectionChanged="DirectorySelectionChanged" MouseDoubleClick="AddDouble" KeyDown="DirectoryKey" BorderThickness="0" Background="Transparent" AutomationProperties.Name="可添加变量">
+        <ListBox.GroupStyle>
+         <GroupStyle>
+          <GroupStyle.ContainerStyle>
+           <Style TargetType="{x:Type GroupItem}">
+            <Setter Property="Template">
+             <Setter.Value>
+              <ControlTemplate TargetType="{x:Type GroupItem}">
+               <Expander Style="{StaticResource GroupFoldExpander}" IsExpanded="{Binding Name.IsExpanded, Mode=TwoWay}">
+                <Expander.Header>
+                 <DockPanel Background="Transparent" PreviewMouseLeftButtonUp="DirectoryMoverHeaderClick" Tag="{Binding Name}" Cursor="Hand">
+                  <Button DockPanel.Dock="Right" Content="+ 加入" Padding="7,1" FontSize="11" Margin="6,0,0,0" Tag="{Binding Name}" Click="AddDirectoryMoverGroup" ToolTip="将该动子的全部变量加入目标分图"/>
+                  <TextBlock Text="{Binding Name.Title}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
+                 </DockPanel>
+                </Expander.Header>
+                <ItemsPresenter Margin="14,1,0,2"/>
+               </Expander>
+              </ControlTemplate>
+             </Setter.Value>
+            </Setter>
+           </Style>
+          </GroupStyle.ContainerStyle>
+         </GroupStyle>
+        </ListBox.GroupStyle>
         <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Caption}" ToolTip="{Binding Signal.DisplayLabel}" TextTrimming="CharacterEllipsis" Padding="3,3" FontSize="12.5" FontFamily="Consolas, Microsoft YaHei UI"/></DataTemplate></ListBox.ItemTemplate>
        </ListBox>
       </DockPanel>
@@ -198,14 +232,58 @@
        <TextBlock Text="设备" Width="44" FontSize="12.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
        <ComboBox Style="{StaticResource WorkbenchSelect}" x:Name="InspectionChartPicker" DisplayMemberPath="Name" SelectionChanged="InspectionChanged" AutomationProperties.Name="选择实际设备编号"/>
       </DockPanel>
+      <Border x:Name="InspectionMoverBar" DockPanel.Dock="Top" Visibility="Collapsed" Background="{StaticResource SurfaceSoft}" BorderBrush="{StaticResource GridLine}" BorderThickness="1" CornerRadius="6" Padding="7,5" Margin="0,0,0,7">
+       <StackPanel>
+        <DockPanel>
+         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+          <Button x:Name="InspectionExpandAllButton" Content="全部展开" Padding="7,2" FontSize="11.5" Margin="0,0,4,0" Click="ExpandAllInspectionMovers"/>
+          <Button x:Name="InspectionCollapseAllButton" Content="全部折叠" Padding="7,2" FontSize="11.5" Margin="0" Click="CollapseAllInspectionMovers"/>
+         </StackPanel>
+         <TextBlock x:Name="InspectionMoverSummary" FontSize="11.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </DockPanel>
+        <DockPanel Margin="0,5,0,0">
+         <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
+          <Button x:Name="InspectionSelectAllMoversButton" Style="{StaticResource SoftButton}" Content="全选本线动子" Padding="8,2" FontSize="11.5" Margin="0,0,4,0" Click="SelectAllInspectionMovers" ToolTip="将当前线体全部动子的所有变量一起加入趋势图"/>
+          <Button x:Name="InspectionClearMoversButton" Content="清空" Padding="7,2" FontSize="11.5" Margin="0,0,6,0" Click="ClearAllInspectionMovers" ToolTip="取消勾选当前线体所有动子变量"/>
+         </StackPanel>
+         <ComboBox x:Name="InspectionBatchFieldPicker" Style="{StaticResource WorkbenchSelect}" Height="25" FontSize="11.5" SelectionChanged="InspectionBatchFieldChanged" AutomationProperties.Name="按字段批量勾选本线全部动子" ToolTip="一键将当前线体全部动子的同一字段加入趋势图"/>
+        </DockPanel>
+       </StackPanel>
+      </Border>
       <DataGrid x:Name="InspectionList" Tag="1" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource GridLine}" Background="White" BorderThickness="0" RowHeight="29" SelectionMode="Single" ColumnHeaderStyle="{StaticResource JumpColumnHeader}" RowStyle="{StaticResource WorkbenchGridRow}" CellStyle="{StaticResource WorkbenchGridCell}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" EnableRowVirtualization="True" AutomationProperties.Name="当前变量与双标尺读数">
+       <DataGrid.GroupStyle>
+        <GroupStyle>
+         <GroupStyle.ContainerStyle>
+          <Style TargetType="{x:Type GroupItem}">
+           <Setter Property="Template">
+            <Setter.Value>
+             <ControlTemplate TargetType="{x:Type GroupItem}">
+              <Expander Style="{StaticResource GroupFoldExpander}" IsExpanded="{Binding Name.IsExpanded, Mode=TwoWay}">
+               <Expander.Header>
+                <DockPanel Background="Transparent" PreviewMouseLeftButtonUp="InspectionMoverHeaderClick" Tag="{Binding Name}" Cursor="Hand">
+                 <local:GroupCheckBox DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,6,0" IsChecked="{Binding Name.AllShown, Mode=OneWay}" Tag="{Binding Name}" MembersToggled="ToggleInspectionMoverGroup" AutomationProperties.Name="{Binding Name.Title}" ToolTip="勾选或取消该动子全部变量"/>
+                 <Border DockPanel.Dock="Right" CornerRadius="8" Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1" Padding="6,1" Margin="6,0,2,0" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Name.SelectedSummary}" FontSize="10.5" Foreground="{StaticResource Muted}"/>
+                 </Border>
+                 <TextBlock Text="{Binding Name.Title}" FontSize="12.5" FontWeight="SemiBold" Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
+                </DockPanel>
+               </Expander.Header>
+               <ItemsPresenter/>
+              </Expander>
+             </ControlTemplate>
+            </Setter.Value>
+           </Setter>
+          </Style>
+         </GroupStyle.ContainerStyle>
+        </GroupStyle>
+       </DataGrid.GroupStyle>
        <DataGrid.Columns>
         <DataGridTemplateColumn Width="*" IsReadOnly="True"><DataGridTemplateColumn.Header>
          <local:GroupCheckBox x:Name="InspectionAll" Content="变量" IsChecked="{Binding AllShown, Mode=OneWay}" IsEnabled="False" Foreground="{StaticResource Muted}" FontWeight="SemiBold" FontSize="12" VerticalAlignment="Center" Margin="2,0" AutomationProperties.Name="显示或隐藏当前表全部变量" ToolTip="勾选或取消当前表全部变量"/>
         </DataGridTemplateColumn.Header><DataGridTemplateColumn.CellTemplate><DataTemplate>
-         <DockPanel Margin="4,0,2,0" ToolTip="{Binding Description}">
+         <DockPanel Margin="{Binding LabelMargin}" ToolTip="{Binding Description}">
           <CheckBox VerticalAlignment="Center" IsChecked="{Binding Shown, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" AutomationProperties.Name="{Binding Label}"/>
-          <Rectangle Width="9" Height="9" RadiusX="2.5" RadiusY="2.5" Fill="{Binding Color}" Margin="6,0,6,0" VerticalAlignment="Center">
+          <Rectangle Width="9" Height="9" RadiusX="2.5" RadiusY="2.5" Fill="{Binding Color}" Margin="4,0,5,0" VerticalAlignment="Center">
            <Rectangle.Style><Style TargetType="Rectangle"><Setter Property="Opacity" Value="0"/><Style.Triggers><DataTrigger Binding="{Binding Shown}" Value="True"><Setter Property="Opacity" Value="1"/></DataTrigger></Style.Triggers></Style></Rectangle.Style>
           </Rectangle>
           <TextBlock Text="{Binding Label}" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12.5" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>

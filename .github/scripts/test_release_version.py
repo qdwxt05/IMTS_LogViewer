@@ -124,8 +124,10 @@ class ReleaseRules(unittest.TestCase):
         mutate.assert_not_called()
 
     def test_asset_names_follow_the_logviewer_rule(self):
-        self.assertEqual(r.analyzer_name('CS', '1.0.11'), 'IMTS_LogViewer_CS_V1.0.11.zip')
+        self.assertEqual(r.analyzer_name('CS', '1.0.11'), 'IMTS_LogViewer.zip')
         self.assertEqual(r.analyzer_name('Py', '2.1.2'), 'IMTS_LogViewer_Py_V2.1.2.zip')
+        self.assertEqual(r.manifest_name('CS'), 'latest-cs.json')
+        self.assertIsNone(r.manifest_name('Py'))
         for bad in ('', 'cs', 'PY'): 
             with self.subTest(prefix=bad), self.assertRaises(ValueError):
                 r.analyzer_name(bad, '1.0.0')
@@ -143,14 +145,17 @@ class ReleaseRules(unittest.TestCase):
         self.assertEqual(r.LATEST_EDITION, 'CS')
 
     def test_release_notes_are_chinese_and_name_both_assets(self):
-        files = [Path('IMTS_LogViewer_CS_V1.0.11.zip'), Path(r.SSH_ASSET_NAME)]
+        files = [Path('IMTS_LogViewer.zip'), Path(r.SSH_ASSET_NAME)]
         notes = r.release_notes(files, 'CS')
-        self.assertIn('IMTS_LogViewer_CS_V1.0.11.zip', notes)
+        self.assertIn('IMTS_LogViewer.zip', notes)
         self.assertIn(r.SSH_ASSET_NAME, notes)
+        self.assertIn(r.CS_MANIFEST_NAME, notes)
         self.assertIn('C# .NET 8', notes)
         self.assertIn('分析器发布包', notes)
         self.assertNotIn('analyzer package', notes)
-        self.assertIn('Python', r.release_notes(files, 'Py'))
+        py_notes = r.release_notes([Path('IMTS_LogViewer_Py_V2.1.2.zip'), Path(r.SSH_ASSET_NAME)], 'Py')
+        self.assertIn('Python', py_notes)
+        self.assertNotIn(r.CS_MANIFEST_NAME, py_notes)
 
     def test_publish_marks_csharp_latest_and_python_not_latest(self):
         for prefix, expected in [('CS', '--latest=true'), ('Py', '--latest=false')]:
@@ -169,10 +174,15 @@ class ReleaseRules(unittest.TestCase):
                     self.assertIn(entry, draft['body'])
                     self.assertNotIn('CHANGELOG.md', draft['body'])
                     self.assertNotIn('已发布', draft['body'])
+                    upload_files = list(files)
+                    if r.manifest_name(prefix):
+                        mf = r.write_manifest(Path(tmp) / r.manifest_name(prefix), tag, '1.0.11', files[0], entry)
+                        upload_files.append(mf)
                     assets = [dict(name=f.name, state='uploaded', digest=r.file_digest(f), size=f.stat().st_size)
-                              for f in files]
+                              for f in upload_files]
                     final = dict(draft, draft=False)
-                    responses = [{'private': True}, [], assets, assets, {'private': True}, final, assets]
+                    repo_info = {'private': False, 'full_name': 'owner/repo'}
+                    responses = [repo_info, [], assets, assets, repo_info, final, assets]
                     with patch.object(r, 'gh_json', side_effect=responses), \
                          patch.object(r, 'github_releases', return_value=[draft, previous]), \
                          patch.object(r, 'gh') as mutate:
@@ -210,7 +220,7 @@ class ReleaseRules(unittest.TestCase):
 
     def test_republish_renames_assets_without_touching_version(self):
         with tempfile.TemporaryDirectory() as tmp:
-            files = [Path(tmp) / s for s in ('IMTS_LogViewer_CS_V1.0.11.zip', r.SSH_ASSET_NAME)]
+            files = [Path(tmp) / s for s in ('IMTS_LogViewer.zip', r.SSH_ASSET_NAME)]
             for f in files:
                 f.write_bytes(f.name.encode())
             tag = 'CS_V1.0.11'
@@ -265,8 +275,11 @@ class ReleaseRules(unittest.TestCase):
             draft = {'id': 18, 'tag_name': tag, 'name': tag, 'draft': True,
                      'target_commitish': sha, 'body': r.release_notes(files, 'CS', entry)}
             final = dict(draft, draft=False)
-            assets = [dict(name=f.name, state='uploaded', digest=r.file_digest(f), size=f.stat().st_size) for f in files]
-            responses = [{'private': True}, [], [], assets, {'private': True}, draft, final, assets]
+            mf = r.write_manifest(Path(tmp) / r.CS_MANIFEST_NAME, tag, '2.0.6', files[0], entry)
+            assets = [dict(name=f.name, state='uploaded', digest=r.file_digest(f), size=f.stat().st_size)
+                      for f in [*files, mf]]
+            repo_info = {'private': False, 'full_name': 'owner/repo'}
+            responses = [repo_info, [], [], assets, repo_info, draft, final, assets]
             with patch.object(r, 'gh_json', side_effect=responses), \
                  patch.object(r, 'github_releases', return_value=[previous]), \
                  patch.object(r, 'releases_for_tag', side_effect=[[], [], [draft]]), \
@@ -275,7 +288,11 @@ class ReleaseRules(unittest.TestCase):
                 r.publish('owner/repo', tag, sha, files, 'CS', entry + '\n\n## V2.0.5\n- 上版')
             self.assertEqual([c.args for c in sleep.call_args_list], [(1,), (2,), (1,)])
             verbs = [c.args[:2] for c in mutate.call_args_list]
-            self.assertEqual(verbs, [('release', 'create'), ('release', 'upload'), ('release', 'upload'), ('release', 'edit')])
+            self.assertEqual(verbs, [('release', 'create'), ('release', 'upload'), ('release', 'upload'), ('release', 'upload'), ('release', 'edit')])
+            manifest_data = r.json.loads(mf.read_text(encoding='utf-8'))
+            self.assertEqual(manifest_data['version'], '2.0.6')
+            self.assertEqual(manifest_data['asset'], 'IMTS_LogViewer.zip')
+            self.assertEqual(manifest_data['sha256'], r.file_digest(files[0]).removeprefix('sha256:'))
 
     def test_wait_for_release_fails_on_timeout_or_duplicate(self):
         with patch.object(r, 'releases_for_tag', return_value=[]), patch.object(r.time, 'sleep') as sleep:

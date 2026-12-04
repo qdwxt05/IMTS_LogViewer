@@ -18,7 +18,7 @@
 1. **判断是否升版。** 运行发布规则测试，对比推送前后的版本号。只有版本号提高才自动发 Release；只改文档或发布规则不会发新版。手动运行工作流仅构建和核验，不发布。
 2. **构建发布包。** Windows runner 构建并检查分析器 ZIP，从独立下载器 Release 取出 `SSHLogDownloader-win-x64.exe`，校验其 SHA-256。
 3. **生成 Release 正文。** 以同一版本线上一个 GitHub 正式 Release 为起点，取它之后到本版为止的所有版本章节，按版本倒序列出。不比较另一版本线，不计草稿、预发布或归档，不单独上传 `CHANGELOG.md`。
-4. **先建草稿，校验后发布。** 草稿绑定本次提交，上传分析器 ZIP 和独立 SSH 下载器。确认两个附件的文件名、大小和 SHA-256 匹配后，才转为正式 Release。C# 标记为 **Latest**，Python 不标记为 Latest。已正式发布的同标签版本不会被自动覆盖。
+4. **先建草稿，校验后发布。** 草稿绑定本次提交，上传分析器 ZIP（C# 版自 `V2.0.8` 起固定命名 `IMTS_LogViewer.zip`，并附 `latest-cs.json` 供客户端检查更新与加速站校验 SHA-256）和独立 SSH 下载器。确认全部附件的文件名、大小和 SHA-256 匹配后，才转为正式 Release。C# 标记为 **Latest**，Python 不标记为 Latest。支持公开仓库发布；已正式发布的同标签版本不会被自动覆盖。
 
 工作流入口：`.github/workflows/imts-release.yml`；版本判断、构建编排和发布逻辑：`.github/scripts/release_version.py`。
 

@@ -14,13 +14,13 @@
 # 本机发布
 
 - 发布根目录为 `local_data/releases/`，直接分 `CSharp/`、`Python/`，不建 `发布/` 中间层。该目录不进入 Git。
-- 每次本机 C# 发版同时交付 `local_data/releases/CSharp/release/IMTS_LogViewer_CS_Vx.y.z.zip` 和 `local_data/releases/CSharp/Vx.y.z/`，后者必须含可直接执行的 `IMTS.LogWorkbench.exe`、运行时和所有依赖，不能只放 EXE。
+- 每次本机 C# 发版（V2.0.8 起）同时交付 `local_data/releases/CSharp/release/IMTS_LogViewer.zip`（附 `latest-cs.json`）和 `local_data/releases/CSharp/Vx.y.z/`，后者必须含可直接执行的 `IMTS.LogWorkbench.exe`、运行时和所有依赖，不能只放 EXE；不修改历史已发版本。
 - 优先运行 `tools/Publish-CSharpLocal.ps1`；不覆盖已有版本。Python 本机版本目录和 ZIP 分别放在 `local_data/releases/Python/Vx.y.z/`、`local_data/releases/Python/release/`。
 - 每次本机发版成功后刷新项目根目录的 `IMTS Python.lnk`、`IMTS CSharp.lnk`，按各自目录中可运行的最高版本设置目标。手动放入本机版本后运行 `tools/Update-LocalShortcuts.ps1`；快捷方式不进入 Git。
 
 # GitHub 发布
 
 - 两条分支分别提高版本号并推送后自动发布：C# 标题和标签 `CS_V1.2.3`，Python 为 `Py_V1.2.3`。
-- 分析器附件统一命名为 `IMTS_LogViewer_CS_V1.2.3.zip` / `IMTS_LogViewer_Py_V1.2.3.zip`；另附独立的 `SSHLogDownloader-win-x64.exe`。Release 正文列出同一版本线自上一个 GitHub 正式 Release 之后的所有版本改动（含本版），不单独上传 `CHANGELOG.md`。提版时在累计日志写唯一非空的 `## Vx.y.z` 章节。
+- C# 版（V2.0.8 起）分析器附件固定命名为 `IMTS_LogViewer.zip`（不带版本号），另附 `latest-cs.json`（供客户端与加速站读取版本和 SHA-256）与独立的 `SSHLogDownloader-win-x64.exe`；Python 版仍为 `IMTS_LogViewer_Py_V1.2.3.zip`。历史已发布版本保持原文件名不动。Release 正文列出同一版本线自上一个 GitHub 正式 Release 之后的所有版本改动（含本版），不单独上传 `CHANGELOG.md`。提版时在累计日志写唯一非空的 `## Vx.y.z` 章节。
 - C# 版本的 Release 为 **Latest**，Python 版本始终非 Latest；规则对两条分支同时生效。
 - 不提交二进制、不覆盖已发布版本。详见《维护分支.md》。

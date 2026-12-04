@@ -183,6 +183,8 @@ static class Smoke {
         if(args[0]=="--v2-workspace"){try{return WorkspaceV2();}catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{app.Shutdown();}}
         if(args[0]=="--inspection-perf"){try{return InspectionPerf(args[1]);}finally{app.Shutdown();}}
         if(args[0]=="--inspection-demo"){try{return InspectionDemo(args[1],args[2],args.Length>3?int.Parse(args[3]):1340);}finally{app.Shutdown();}}
+        if(args[0]=="--mover-demo"){try{return MoverDemo(args[1],args[2],args[3]);}finally{app.Shutdown();}}
+        if(args[0]=="--update-demo"){try{return UpdateDemo(args[1]);}finally{app.Shutdown();}}
         if(args[0]=="--perf"){try{return Perf(args[1]);}finally{app.Shutdown();}}
         if(args[0]=="--instant-range"){try{return InstantRange();}finally{app.Shutdown();}}
         if(args[0]=="--monitor-drag"){try{return MonitorDragCheck();}finally{app.Shutdown();}}
@@ -378,7 +380,7 @@ static class Smoke {
             }finally{migrated.Close();}
             object GetField(string name)=>Field(name).GetValue(window)!;
             var scanned=(Signal[])GetField("directory");
-            var missingId=Enumerable.Range(1,128).First(id=>!scanned.Any(s=>s.Key.StartsWith($"mover/{id}/")));
+            var missingId=Enumerable.Range(1,128).First(id=>!scanned.Any(s=>s.DeviceId==id&&SignalDirectory.IsLineMoverCategory(s.Category)));
             var absent=SignalDirectory.Resolve($"mover/{missingId}/nCuPos")!;
             Check(model[0].Add(absent),"add a configured device address with no current sample");
             var stateBefore=model.Select(p=>p.Items.Select(i=>(i.Signal.Key,i.Shown)).ToArray()).ToArray();
@@ -427,9 +429,28 @@ static class Smoke {
             Check(check.IsChecked==true&&Shown(first),"subgroup header selects all on partial state");
             toggleHeader.Toggle();
             Check(check.IsChecked==false&&!Shown(first),"subgroup header clears entire group");
-            Choose("动子");
-            CheckDefaultId();
-            Check(charts.Items.Cast<InspectionGroup>().All(c=>c.Signals.All(s=>s.Key!=absent.Key)),"configured absent IDs do not create phantom device classes");
+            Check(!groupPicker.Items.Cast<string>().Contains("动子")&&groupPicker.Items.Cast<string>().Contains("线体0-动子数据")&&groupPicker.Items.Cast<string>().Contains("线体1-动子数据"),"movers are grouped by line instead of a standalone mover class");
+            bool testedLineMover=false;
+            foreach(string lineMoverCat in new[]{"线体0-动子数据","线体1-动子数据"}){
+                Choose(lineMoverCat);
+                if(charts.Items.Count==0)continue;
+                testedLineMover=true;
+                Check(charts.Items.Count==1&&((FrameworkElement)window.FindName("InspectionDeviceRow")).Visibility==Visibility.Collapsed,"line mover category uses one combined chart without device sub-dropdown");
+                Check(((FrameworkElement)window.FindName("InspectionMoverBar")).Visibility==Visibility.Visible,"line mover category displays fold and batch selection bar");
+                Check(groupList.Items.Groups is not null&&groupList.Items.Groups.Count>=1,"line movers are grouped into collapsible mover ID sections");
+                Check(charts.Items.Cast<InspectionGroup>().All(c=>c.Signals.All(s=>s.Key!=absent.Key)),"configured absent IDs do not create phantom device classes");
+                var shownDefaults=groupList.Items.Cast<object>().Where(Shown).ToArray();
+                Check(shownDefaults.Length==1&&((string)Prop(shownDefaults[0],"Label"))=="nCuPos","first mover nCuPos is checked by default");
+                ((Button)window.FindName("InspectionSelectAllMoversButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(groupList.Items.Cast<object>().All(Shown),"select-all button plots every mover on the selected line together");
+                ((Button)window.FindName("InspectionClearMoversButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check(groupList.Items.Cast<object>().All(r=>!Shown(r)),"clear button unchecks all line movers");
+                var batchPicker=(ComboBox)window.FindName("InspectionBatchFieldPicker");
+                batchPicker.SelectedItem="nCuVelocity";
+                Check(batchPicker.SelectedIndex==0&&groupList.Items.Cast<object>().Where(Shown).All(r=>(string)Prop(r,"Label")=="nCuVelocity")&&groupList.Items.Cast<object>().Count(Shown)==groupList.Items.Groups!.Count,"batch field picker selects one field across all movers on the line");
+            }
+            Check(testedLineMover,"real log verified at least one line mover category");
+            // Verified above per line mover category.
             string[] allCategories=groupPicker.Items.Cast<string>().ToArray();
             var scan=(SignalScan)GetField("directoryScan");
             var raw=allCategories.SelectMany(category=>SignalDirectory.Inspect(scan,[],category)).SelectMany(section=>section.Signals).Where(s=>s.DeviceId is null).Select(s=>s.Key).ToArray();
@@ -517,6 +538,12 @@ static class Smoke {
             ComboBox Picker(string name)=>(ComboBox)w.FindName(name);
             var configButton=w.FindName("ConfigButton") as Button;
             Check(configButton?.ContextMenu?.Items.Count==2,"single configuration menu retains backup and restore");
+            Check(w.FindName("UpdateButton") is Button&&w.FindName("UpdateBadgeDot") is System.Windows.Shapes.Ellipse{Visibility:Visibility.Collapsed}&&w.FindName("UpdateButtonText") is TextBlock{Text:"检查更新"},"update button defaults to quiet idle state");
+            var fakeUpdate=new UpdateInfo("2.0.8","2.0.9",true,"CS_V2.0.9","IMTS_LogViewer.zip",70_100_000,new string('a',64),"## V2.0.9\n- 测试更新","https://github.com/qdwxt05/IMTS_LogViewer/releases/download/CS_V2.0.9/IMTS_LogViewer.zip","https://gh.dpik.top","gh.dpik.top","https://github.com/qdwxt05/IMTS_LogViewer/releases/tag/CS_V2.0.9");
+            Method("ApplyUpdateHint").Invoke(w,[fakeUpdate]);
+            Check(((System.Windows.Shapes.Ellipse)w.FindName("UpdateBadgeDot")).Visibility==Visibility.Visible&&((TextBlock)w.FindName("UpdateButtonText")).Text=="新版本 V2.0.9","silent update hit shows subtle badge on update button");
+            Method("ApplyUpdateHint").Invoke(w,[fakeUpdate with{HasUpdate=false}]);
+            Check(((System.Windows.Shapes.Ellipse)w.FindName("UpdateBadgeDot")).Visibility==Visibility.Collapsed&&((TextBlock)w.FindName("UpdateButtonText")).Text=="检查更新","up-to-date result clears update badge");
             Check(w.FindName("SearchShortcutHint") is TextBlock{Text:"Ctrl+F"},"search shows keyboard hint");
             Check(w.FindName("ChartCard") is Border,"time controls and plot share a card");
             var chart=Picker("InspectionChartPicker");
@@ -594,7 +621,28 @@ static class Smoke {
             Check(collapse.Parent==dock.Parent&&dock.Parent==find.Parent,"all jump actions share a toolbar");
             collapse.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check(w.FindName("ExpandEventsButton") is Button{Visibility:Visibility.Visible},"visible reopen action after collapse");
-            ((RadioButton)w.FindName("OverviewNav")).IsChecked=true;((RadioButton)w.FindName("TrendNav")).IsChecked=true;g.IsChecked=true;Ready();
+            ((RadioButton)w.FindName("OverviewNav")).IsChecked=true;((RadioButton)w.FindName("TrendNav")).IsChecked=true;
+            // Verify TrendPage directory groups line movers into collapsible mover ID sections and adds entire line movers at once.
+            var dirCat=Picker("CategoryPicker");
+            var dirList=(ListBox)w.FindName("DirectoryList");
+            var addCatBtn=(Button)w.FindName("AddCategoryButton");
+            var dirFoldBtn=(Button)w.FindName("DirectoryFoldButton");
+            dirCat.SelectedItem="线体0-动子数据";
+            Check(dirList.Items.Groups is not null&&dirList.Items.Groups.Count==2&&dirFoldBtn.Visibility==Visibility.Visible,"trend directory folds line 0 movers by mover ID");
+            Check((string)addCatBtn.Content=="添加全线动子","add category button reflects adding all movers on the line");
+            var dirGroups=(Array)Field("directoryMoverGroups").GetValue(w)!;
+            var g0=dirGroups.GetValue(0)!;var g1=dirGroups.GetValue(1)!;
+            Check((bool)g0.GetType().GetProperty("IsExpanded")!.GetValue(g0)!&&!(bool)g1.GetType().GetProperty("IsExpanded")!.GetValue(g1)!,"first mover expanded by default, others collapsed");
+            dirFoldBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check((bool)g1.GetType().GetProperty("IsExpanded")!.GetValue(g1)!,"fold button expands all mover groups");
+            dirFoldBtn.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(!(bool)g0.GetType().GetProperty("IsExpanded")!.GetValue(g0)!,"second fold click collapses all mover groups");
+            var panelsCollection=(ObservableCollection<MonitorPanel>)Field("panels").GetValue(w)!;
+            var targetPanel=panelsCollection[0];
+            int beforeCount=targetPanel.Items.Count;
+            Wait((Task)Method("Add").Invoke(w,new object[]{Method("DirectorySignals").Invoke(w,new object[]{"category"})!})!);
+            Check(targetPanel.Items.Count==beforeCount+18&&targetPanel.Items.Any(i=>i.Signal.Key=="line0_mover/1/nCuPos")&&targetPanel.Items.Any(i=>i.Signal.Key=="line0_mover/3/nCuPos"),"adding entire line-mover category adds all movers on that line even when collapsed");
+            g.IsChecked=true;Ready();
             Check(list.Items.Count==31&&chart.SelectedIndex==0,"rapid navigation keeps the selected chart");
             Console.WriteLine("PASS: device charts, line PDO table, independent dual readings, event toolbar and page switching");return 0;
         } finally {w.Close();folder.Delete(true);}
@@ -617,11 +665,20 @@ static class Smoke {
         Set(2,"entry0_nStep",15); // Active ID 0; the final all-zero slot is not ID 0.
         Set(3,"entry1_nImportID",2);Set(3,"entry1_nStep",220);
         Set(0,"exit0_nStep",4);Set(1,"exit0_nExportID",9);Set(1,"exit0_nStep",6);
+        void SetInt(int row,string field,int value){int offset=Layout.Fields.Single(f=>f.Name==field).Offset;BinaryPrimitives.WriteInt32LittleEndian(raw.AsSpan(row*Layout.Size+offset),value);}
+        Set(0,"line0_mover0_nMoverId",1);SetInt(0,"line0_mover0_nCuPos",1100);
+        Set(0,"line0_mover1_nMoverId",3);SetInt(0,"line0_mover1_nCuPos",3100);
+        Set(1,"line0_mover0_nMoverId",1);SetInt(1,"line0_mover0_nCuPos",1200);
+        Set(0,"line3_mover0_nMoverId",2);SetInt(0,"line3_mover0_nCuPos",2100);
+        Set(1,"line3_mover1_nMoverId",3);SetInt(1,"line3_mover1_nCuPos",9300);
         File.WriteAllBytes(path,raw);
         var catalog=LogCatalog.Open(path,4);var scan=SignalDirectory.Scan(catalog,null);
         var entry=SignalDirectory.Inspect(scan,[],"入口");var exit=SignalDirectory.Inspect(scan,[],"出口");
+        var lm0=SignalDirectory.Inspect(scan,[],"线体0-动子数据");var lm1=SignalDirectory.Inspect(scan,[],"线体1-动子数据");
+        Check(lm0.Length==1&&lm0[0].Signals.Select(s=>s.DeviceId).Distinct().SequenceEqual(new short?[]{1,3}),"line 0 mover chart isolates line 0 movers");
+        Check(lm1.Length==1&&lm1[0].Signals.Select(s=>s.DeviceId).Distinct().SequenceEqual(new short?[]{2,3}),"line 1 mover chart isolates line 1 movers");
         Check(entry.Where(g=>g.ObservedId).Select(g=>g.Name).SequenceEqual(new[]{"入口0","入口2","入口7"}),"numeric ID groups include only observed IDs");
-        var view=DataView.Build(catalog,null,entry.Concat(exit).SelectMany(g=>g.Signals).Append(SignalDirectory.Resolve("entry0_nStep")!));
+        var view=DataView.Build(catalog,null,entry.Concat(exit).Concat(lm0).Concat(lm1).SelectMany(g=>g.Signals).Append(SignalDirectory.Resolve("entry0_nStep")!).Append(SignalDirectory.Resolve("mover/3/nCuPos")!));
         var values=view.Blocks.Single().Values;
         double gap=double.NaN;
         Check(values["entry/2/slot0/nStep"].SequenceEqual(new[]{10d,gap,gap,gap}),"changing entry IDs are masked at sample time");
@@ -629,6 +686,9 @@ static class Smoke {
         Check(values["entry/7/nStep"].SequenceEqual(new[]{gap,30d,gap,gap}),"new ID uses only its own sample");
         Check(values["entry/0/nStep"].SequenceEqual(new[]{gap,gap,15d,gap})&&values["exit/0/nStep"].SequenceEqual(new[]{4d,gap,gap,gap}),"active ID 0 is not conflated with an empty slot");
         Check(values["entry0_nStep"].SequenceEqual(new[]{10d,30d,15d,0d}),"raw slot trace remains unfiltered");
+        Check(values["line0_mover/3/nCuPos"].SequenceEqual(new[]{3100d,gap,gap,gap}),"line 0 mover 3 reads only line 0 slots");
+        Check(values["line1_mover/3/nCuPos"].SequenceEqual(new[]{gap,9300d,gap,gap}),"line 1 mover 3 reads only line 3 slots");
+        Check(values["mover/3/nCuPos"].SequenceEqual(new[]{3100d,9300d,gap,gap}),"legacy cross-line mover key remains readable");
         Console.WriteLine("PASS: device ID slot scoping, duplicate IDs, active zero, and preserved raw data");
     }
     static int InspectionPerf(string path){
@@ -648,6 +708,58 @@ static class Smoke {
             var first=Time("线体0","Line 0 first");Time("线体1","Line 1 first");
             var again=Time("线体0","Line 0 return");Time("线体1","Line 1 return");
             Console.WriteLine($"Reused decoded view: {ReferenceEquals(first,again)}");return 0;
+        }finally{w.Close();}
+    }
+    static int UpdateDemo(string outputPng){
+        var owner=new MainWindow(null);
+        try{
+            var dlgType=typeof(MainWindow).Assembly.GetType("Imts.Desktop.UpdateDialog")!;
+            var info=new UpdateInfo("2.0.8","2.0.9",true,"CS_V2.0.9","IMTS_LogViewer.zip",70_120_000,new string('a',64),
+                "## V2.0.9（2026-12-05）｜更新示例\n\n- 支持从 GitHub Latest Release 检查更新。\n- 直连不可用时自动按序切换 4 个加速站并强制校验 SHA-256。\n- 下载完成后一键覆盖重启并保留 IMTS_显示配置.json。",
+                "https://github.com/qdwxt05/IMTS_LogViewer/releases/download/CS_V2.0.9/IMTS_LogViewer.zip","https://gh.dpik.top","gh.dpik.top","https://github.com/qdwxt05/IMTS_LogViewer/releases/tag/CS_V2.0.9");
+            var dlg=(Window)Activator.CreateInstance(dlgType,owner,"2.0.8",info,null,null,null)!;
+            var root=(FrameworkElement)dlg.Content;
+            root.Measure(new Size(492,600));
+            int h=(int)Math.Ceiling(root.DesiredSize.Height);
+            root.Arrange(new Rect(0,0,492,h));root.UpdateLayout();
+            var bmp=new RenderTargetBitmap(492,h,96,96,PixelFormats.Pbgra32);bmp.Render(root);
+            var bg=new DrawingVisual();using(var dc=bg.RenderOpen()){var b=new Rect(0,0,492,h);dc.DrawRectangle(dlg.Background,null,b);dc.DrawImage(bmp,b);}
+            var flat=new RenderTargetBitmap(492,h,96,96,PixelFormats.Pbgra32);flat.Render(bg);
+            var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(flat));using var f=File.Create(outputPng);enc.Save(f);
+            Console.WriteLine($"PASS: rendered update dialog {outputPng} ({492}x{h})");return 0;
+        }finally{owner.Close();}
+    }
+    static int MoverDemo(string path,string groupPng,string trendPng){
+        var w=new MainWindow(null);
+        try{
+            Wait((Task)Method("Load").Invoke(w,[path,null])!);
+            var root=(FrameworkElement)w.Content;const int width=1340,height=835;
+            void Capture(string outFile){
+                root.Measure(new Size(width,height));root.Arrange(new Rect(0,0,width,height));root.UpdateLayout();
+                w.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);root.UpdateLayout();
+                var bmp=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);bmp.Render(root);
+                var bg=new DrawingVisual();using(var dc=bg.RenderOpen()){var b=new Rect(0,0,width,height);dc.DrawRectangle(w.Background,null,b);dc.DrawImage(bmp,b);}
+                var flat=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);flat.Render(bg);
+                var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(flat));using var f=File.Create(outFile);enc.Save(f);
+            }
+            ((RadioButton)w.FindName("GroupNav")).IsChecked=true;
+            var picker=(ComboBox)w.FindName("InspectionPicker");
+            picker.SelectedItem="线体0-动子数据";
+            Wait((Task)Method("LoadInspection").Invoke(w,null)!);
+            if(((ComboBox)w.FindName("InspectionChartPicker")).Items.Count==0){
+                picker.SelectedItem="线体1-动子数据";
+                Wait((Task)Method("LoadInspection").Invoke(w,null)!);
+            }
+            ((ComboBox)w.FindName("InspectionBatchFieldPicker")).SelectedItem="nCuPos";
+            Method("RenderInspection").Invoke(w,null);
+            Capture(groupPng);
+            var gList=(DataGrid)w.FindName("InspectionList");
+            Check(gList.Columns[0].ActualWidth>=105&&gList.Columns.Skip(2).All(c=>c.ActualWidth>=65),$"grouped mover table columns readable ({string.Join(",",gList.Columns.Select(c=>c.ActualWidth.ToString("F0")))})");
+            ((RadioButton)w.FindName("TrendNav")).IsChecked=true;
+            var dirCat=(ComboBox)w.FindName("CategoryPicker");
+            dirCat.SelectedItem=dirCat.Items.Cast<string>().First(c=>SignalDirectory.IsLineMoverCategory(c));
+            Capture(trendPng);
+            Console.WriteLine($"PASS: rendered mover demo {groupPng} & {trendPng}");return 0;
         }finally{w.Close();}
     }
     static int InspectionDemo(string path,string output,int width){

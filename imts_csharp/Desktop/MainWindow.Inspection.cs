@@ -1,28 +1,47 @@
 using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
+using System.Windows.Input;
 using System.Windows.Media;
 using Imts;
 
 namespace Imts.Desktop;
 public partial class MainWindow {
-    static readonly string[] InspectionGroups=["线体0","线体1","动子","工位","入口","出口","通讯","系统"];
+    static readonly string[] InspectionGroups=["线体0","线体0-动子数据","线体1","线体1-动子数据","工位","入口","出口","通讯","系统"];
     enum Coverage { Missing, Zero, Present }
     sealed class InspectionSection:INotifyPropertyChanged {
         public List<MonitorItem> Items {get;}=[];
-        public bool? AllShown=>Items.All(i=>i.Shown)?true:Items.Any(i=>i.Shown)?null:false;
+        public bool? AllShown=>Items.Count>0&&Items.All(i=>i.Shown)?true:Items.Any(i=>i.Shown)?null:false;
         public void Refresh()=>PropertyChanged?.Invoke(this,new(nameof(AllShown)));
+        public event PropertyChangedEventHandler? PropertyChanged;
+    }
+    sealed class InspectionMoverGroup(short id,bool expanded,Action<short,bool> onExpanded):INotifyPropertyChanged {
+        bool isExpanded=expanded;
+        public short Id {get;}=id;
+        public string Title=>$"动子 {Id}";
+        public List<MonitorItem> Items {get;}=[];
+        public bool IsExpanded {
+            get=>isExpanded;
+            set{if(isExpanded==value)return;isExpanded=value;onExpanded(Id,value);Changed(nameof(IsExpanded));}
+        }
+        public bool? AllShown=>Items.Count>0&&Items.All(i=>i.Shown)?true:Items.Any(i=>i.Shown)?null:false;
+        public string SelectedSummary=>$"{Items.Count(i=>i.Shown)}/{Items.Count} 已选";
+        public void Refresh(){Changed(nameof(AllShown));Changed(nameof(SelectedSummary));}
+        void Changed(string name)=>PropertyChanged?.Invoke(this,new(name));
         public event PropertyChangedEventHandler? PropertyChanged;
     }
     sealed class InspectionRow:INotifyPropertyChanged {
         readonly MonitorItem item;
-        public InspectionRow(MonitorItem item){
-            this.item=item;
+        public InspectionRow(MonitorItem item,InspectionMoverGroup? moverGroup=null){
+            this.item=item;MoverGroup=moverGroup;
             item.PropertyChanged+=(_,e)=>{if(e.PropertyName==nameof(MonitorItem.Shown))Changed(nameof(Shown));};
         }
+        public InspectionMoverGroup? MoverGroup {get;}
+        public Thickness LabelMargin=>MoverGroup is null?new(4,0,2,0):new(10,0,2,0);
         public string Label=>item.Signal.DisplayName+item.Signal.SlotHint;
         public string Key=>item.Signal.Key;
-        public string Description=>$"{Label}\n{Key}";
+        public string Description=>$"{item.Signal.DisplayLabel}\n{Key}";
         public Brush Color=>TrendPlot.Ink(item);
         public bool Shown {get=>item.Shown;set=>item.Shown=value;}
         public Coverage? DataState {get;private set;}
@@ -46,13 +65,15 @@ public partial class MainWindow {
         public event PropertyChangedEventHandler? PropertyChanged;
     }
     readonly Dictionary<string,bool> inspectionChecks=[];
+    readonly Dictionary<(string Group,short Id),bool> inspectionMoverExpanded=[];
     bool inspectionReady;
     DataView? inspectionView;
     TrendWindow? inspectionRange;
     MonitorPanel? inspectionPanel;
     InspectionRow[] inspectionRows=[];
+    InspectionMoverGroup[] inspectionMoverGroups=[];
     InspectionSection? inspectionSection;
-    bool settingInspectionChecks;
+    bool settingInspectionChecks,settingBatchField;
     (DataView? View,double Cursor,double Passive,int Active,int Rows) inspectionDetailCache;
     Dictionary<string,Coverage> inspectionState=[];
     string? inspectionCategory;
@@ -74,13 +95,19 @@ public partial class MainWindow {
         InspectionAll.ToggleMembers=ToggleInspectionSection;
         InspectionPicker.ItemsSource=InspectionGroups;
         InspectionPicker.SelectedIndex=0;
+        var orderedFields=new[]{"nCuPos","nCuVelocity","nTarVelocity","nRunState","nMoverId","nCurDrvID","nLastDrvID","nNextDrvID","fPrePos"};
+        settingBatchField=true;
+        try{
+            InspectionBatchFieldPicker.ItemsSource=new[]{"按字段加全线…"}.Concat(orderedFields.Concat(SignalDirectory.MoverMembers).Distinct()).ToArray();
+            InspectionBatchFieldPicker.SelectedIndex=0;
+        }finally{settingBatchField=false;}
         InspectionCalendarRange.RangeApplied+=RenderInspection;
         InspectionPlot.Changed+=RefreshInspectionValues;
     }
     void InspectionChanged(object sender,SelectionChangedEventArgs e){if(Inspecting&&!settingChart)_=LoadInspection();}
     void ResetInspection(){
         inspectionReady=false;
-        inspectionChecks.Clear();lastInspectionChart.Clear();
+        inspectionChecks.Clear();inspectionMoverExpanded.Clear();lastInspectionChart.Clear();
         ClearInspection("未打开日志");
     }
     void InvalidateInspection(){ClearInspection("等待选择类别");if(Inspecting)_=LoadInspection();}
@@ -98,8 +125,9 @@ public partial class MainWindow {
         if(Inspecting)ClearEvents();
         inspectionDetailCache=default;
         if(inspectionPanel is {} old)old.PropertyChanged-=InspectionChecksChanged;
-        inspectionPanel=null;inspectionView=null;inspectionRows=[];inspectionSection=null;inspectionState=[];inspectionChart=null;
+        inspectionPanel=null;inspectionView=null;inspectionRows=[];inspectionMoverGroups=[];inspectionSection=null;inspectionState=[];inspectionChart=null;
         InspectionAll.DataContext=null;InspectionAll.IsEnabled=false;
+        InspectionMoverBar.Visibility=Visibility.Collapsed;
         InspectionList.ItemsSource=null;
         InspectionTime.Text="未载入采样";
         InspectionCalendarRange?.Sync(null,null);
@@ -120,7 +148,10 @@ public partial class MainWindow {
                     ??charts.FirstOrDefault(c=>c.ObservedId)??charts.FirstOrDefault(c=>c.Signals.All(s=>s.DeviceId is null))??charts.FirstOrDefault();
             }finally{settingChart=false;}
         }
-        if(InspectionChartPicker.SelectedItem is not InspectionGroup chart){ClearChart("没有可用设备图");return Task.CompletedTask;}
+        if(InspectionChartPicker.SelectedItem is not InspectionGroup chart){
+            ClearChart(SignalDirectory.IsLineMoverCategory(group)?"当前线体未发现动子数据":"没有可用设备图");
+            return Task.CompletedTask;
+        }
         if(ReferenceEquals(inspectionChart,chart)){
             if(inspectionRead is not null&&inspectionLoad is not null)return inspectionLoad;
             if(inspectionView is not null)return Task.CompletedTask;
@@ -129,15 +160,47 @@ public partial class MainWindow {
         inspectionChart=chart;lastInspectionChart[group]=chart.Name;
         var panel=new MonitorPanel(chart.Name);var section=new InspectionSection();
         bool linear=group is "线体0" or "线体1";
+        bool lineMover=SignalDirectory.IsLineMoverCategory(group);
+        var moverGroups=new Dictionary<short,InspectionMoverGroup>();
+        short? firstMover=null;
+        if(lineMover){
+            var ids=chart.Signals.Select(s=>s.DeviceId).OfType<short>().Distinct().ToArray();
+            if(ids.Length>0)firstMover=ids[0];
+            foreach(short id in ids){
+                bool open=inspectionMoverExpanded.GetValueOrDefault((group,id),id==firstMover);
+                moverGroups[id]=new(id,open,(moverId,expanded)=>inspectionMoverExpanded[(group,moverId)]=expanded);
+            }
+        }
+        var rows=new List<InspectionRow>(chart.Signals.Length);
         foreach(var signal in chart.Signals){
             panel.Add(signal);
-            var item=panel.Items[^1];item.Shown=inspectionChecks.GetValueOrDefault(signal.Key,linear?SignalDirectory.IsPdo(signal.Field)&&signal.Key.EndsWith("pdo00",StringComparison.Ordinal):chart.ObservedId||signal.DeviceId is null);
+            var item=panel.Items[^1];
+            bool defaultShown=lineMover
+                ?signal.DeviceId==firstMover&&signal.DisplayName=="nCuPos"
+                :linear
+                    ?SignalDirectory.IsPdo(signal.Field)&&signal.Key.EndsWith("pdo00",StringComparison.Ordinal)
+                    :chart.ObservedId||signal.DeviceId is null;
+            item.Shown=inspectionChecks.GetValueOrDefault(signal.Key,defaultShown);
             section.Items.Add(item);
+            InspectionMoverGroup? moverGroup=lineMover&&signal.DeviceId is short id&&moverGroups.TryGetValue(id,out var found)?found:null;
+            moverGroup?.Items.Add(item);
+            rows.Add(new(item,moverGroup));
         }
         inspectionPanel=panel;inspectionSection=section;
-        inspectionRows=panel.Items.Select(i=>new InspectionRow(i)).ToArray();
+        inspectionRows=rows.ToArray();
+        inspectionMoverGroups=moverGroups.Values.ToArray();
         InspectionAll.DataContext=section;InspectionAll.IsEnabled=section.Items.Count>0;
-        InspectionList.ItemsSource=inspectionRows;
+        if(lineMover&&inspectionMoverGroups.Length>0){
+            var grouped=new ListCollectionView(inspectionRows);
+            grouped.GroupDescriptions.Add(new PropertyGroupDescription(nameof(InspectionRow.MoverGroup)));
+            InspectionList.ItemsSource=grouped;
+            string lineCaption=group=="线体0-动子数据"?"线体0 槽位":"线体1 槽位";
+            InspectionMoverSummary.Text=$"{lineCaption} · 共 {inspectionMoverGroups.Length} 个动子";
+            InspectionMoverBar.Visibility=Visibility.Visible;
+        }else{
+            InspectionList.ItemsSource=inspectionRows;
+            InspectionMoverBar.Visibility=Visibility.Collapsed;
+        }
         panel.PropertyChanged+=InspectionChecksChanged;
         var key=(group,chart.Name);
         for(var node=inspectionCache.First;node is not null;node=node.Next){
@@ -198,13 +261,37 @@ public partial class MainWindow {
         foreach(var row in inspectionRows)row.UpdateState(inspectionState[row.Key]);
         RenderInspection();
     }
-    void ToggleInspectionSection(){
-        if(inspectionPanel is not {} panel||inspectionSection is not {} section)return;
-        bool show=section.AllShown!=true;
+    void SetInspectionShown(IEnumerable<MonitorItem> items,bool show){
+        if(inspectionPanel is not {} panel)return;
         settingInspectionChecks=true;
-        try{foreach(var item in section.Items)item.Shown=show;}
+        try{foreach(var item in items)item.Shown=show;}
         finally{settingInspectionChecks=false;}
         UpdateInspectionChecks(panel);
+    }
+    void ToggleInspectionSection(){
+        if(inspectionSection is not {} section)return;
+        SetInspectionShown(section.Items,section.AllShown!=true);
+    }
+    void ToggleInspectionMoverGroup(object sender,RoutedEventArgs e){
+        if((sender as FrameworkElement)?.Tag is not InspectionMoverGroup group)return;
+        SetInspectionShown(group.Items,group.AllShown!=true);
+    }
+    void InspectionMoverHeaderClick(object sender,MouseButtonEventArgs e){
+        if((sender as FrameworkElement)?.Tag is not InspectionMoverGroup group)return;
+        for(var cur=e.OriginalSource as DependencyObject;cur is not null&&!ReferenceEquals(cur,sender);cur=VisualTreeHelper.GetParent(cur))
+            if(cur is System.Windows.Controls.Primitives.ButtonBase)return;
+        group.IsExpanded=!group.IsExpanded;
+    }
+    void ExpandAllInspectionMovers(object sender,RoutedEventArgs e){foreach(var g in inspectionMoverGroups)g.IsExpanded=true;}
+    void CollapseAllInspectionMovers(object sender,RoutedEventArgs e){foreach(var g in inspectionMoverGroups)g.IsExpanded=false;}
+    void SelectAllInspectionMovers(object sender,RoutedEventArgs e){if(inspectionSection is {} s)SetInspectionShown(s.Items,true);}
+    void ClearAllInspectionMovers(object sender,RoutedEventArgs e){if(inspectionSection is {} s)SetInspectionShown(s.Items,false);}
+    void InspectionBatchFieldChanged(object sender,SelectionChangedEventArgs e){
+        if(settingBatchField||InspectionBatchFieldPicker.SelectedIndex<=0||InspectionBatchFieldPicker.SelectedItem is not string field||inspectionPanel is not {} panel)return;
+        SetInspectionShown(panel.Items.Where(i=>i.Signal.DisplayName==field),true);
+        settingBatchField=true;
+        try{InspectionBatchFieldPicker.SelectedIndex=0;}
+        finally{settingBatchField=false;}
     }
     void InspectionChecksChanged(object? sender,PropertyChangedEventArgs e){
         if(settingInspectionChecks||sender is not MonitorPanel p||!ReferenceEquals(p,inspectionPanel))return;
@@ -214,6 +301,7 @@ public partial class MainWindow {
         if(Inspecting)ClearEvents();
         foreach(var item in panel.Items)inspectionChecks[item.Signal.Key]=item.Shown;
         inspectionSection?.Refresh();
+        foreach(var g in inspectionMoverGroups)g.Refresh();
         if(inspectionView is not null)RenderInspection();
     }
     IEnumerable<Signal> InspectionVisible()=>inspectionPanel?.Items.Where(i=>i.Shown).Select(i=>i.Signal)??[];

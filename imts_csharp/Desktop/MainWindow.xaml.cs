@@ -19,12 +19,27 @@ public partial class MainWindow:Window {
     DataView? view;
     TrendWindow? range;
     CancellationTokenSource? pending;
+    CancellationTokenSource? updateCheckCts;
+    UpdateInfo? latestUpdate;
     string? path;
     bool settingSources,settingCategories,busy,mutating,seeded;
     int nextPanel=2;
     readonly Dictionary<MonitorPanel,bool> expanded=[];
+    readonly Dictionary<(string Category,short Id),bool> directoryMoverExpanded=[];
+    DirectoryMoverGroup[] directoryMoverGroups=[];
     record SourceOption(string? File,string Caption,int? PieceId=null,string? Segment=null);
-    record DirectoryItem(Signal Signal,string Caption);
+    sealed class DirectoryMoverGroup(short id,Signal[] signals,bool expanded,Action<short,bool> onExpanded):System.ComponentModel.INotifyPropertyChanged {
+        bool isExpanded=expanded;
+        public short Id {get;}=id;
+        public Signal[] Signals {get;}=signals;
+        public string Title=>$"动子 {Id}（{Signals.Length} 项）";
+        public bool IsExpanded {
+            get=>isExpanded;
+            set{if(isExpanded==value)return;isExpanded=value;onExpanded(Id,value);PropertyChanged?.Invoke(this,new(nameof(IsExpanded)));}
+        }
+        public event System.ComponentModel.PropertyChangedEventHandler? PropertyChanged;
+    }
+    record DirectoryItem(Signal Signal,string Caption,DirectoryMoverGroup? MoverGroup=null);
     readonly Dictionary<MonitorPanel,(TextBlock Title,TextBlock Count)> panelHeaders=[];
     readonly Dictionary<MonitorItem,(TextBlock First,TextBlock Second)> valueCells=[];
     (DataView? View,double Cursor,double Passive,int Active,int Cells) detailCache;
@@ -65,7 +80,50 @@ public partial class MainWindow:Window {
         PreviewMouseMove+=(_,e)=>StartMonitorDrag(e);
         PreviewMouseLeftButtonUp+=(_,_)=>monitorDragCandidate=null;
         RebuildMonitor();Render();
-        Closing+=(_,_)=>{SaveConfiguration();pending?.Cancel();CancelInspection();};
+        UpdateButton.ToolTip=$"当前版本 V{CurrentAppVersion()} · 点击检查 GitHub 最新版本";
+        Loaded+=(_,_)=>StartSilentUpdateCheck();
+        Closing+=(_,_)=>{SaveConfiguration();pending?.Cancel();CancelInspection();updateCheckCts?.Cancel();updateCheckCts?.Dispose();};
+    }
+    static string CurrentAppVersion(){
+        var asm=typeof(MainWindow).Assembly;
+        var info=System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>(asm)?.InformationalVersion;
+        if(UpdateService.TryParseVersion(info,out var parsed))return parsed.ToString(3);
+        var v=asm.GetName().Version;
+        return v is null?"0.0.0":$"{v.Major}.{v.Minor}.{Math.Max(0,v.Build)}";
+    }
+    void StartSilentUpdateCheck(){
+        if(Environment.GetEnvironmentVariable("IMTS_DISABLE_UPDATE_CHECK")=="1")return;
+        updateCheckCts?.Cancel();updateCheckCts?.Dispose();
+        var cts=new CancellationTokenSource();updateCheckCts=cts;
+        _ = RunSilentUpdateCheckAsync(cts.Token);
+    }
+    async Task RunSilentUpdateCheckAsync(CancellationToken token){
+        try{
+            await Task.Delay(2500,token);
+            using var service=new UpdateService();
+            var info=await service.CheckAsync(CurrentAppVersion(),null,token);
+            if(token.IsCancellationRequested)return;
+            Dispatcher.Invoke(()=>ApplyUpdateHint(info));
+        }catch(Exception){}
+    }
+    internal void ApplyUpdateHint(UpdateInfo? info){
+        latestUpdate=info;
+        if(info is {HasUpdate:true}){
+            UpdateBadgeDot.Visibility=Visibility.Visible;
+            UpdateButtonText.Text=$"新版本 V{info.LatestVersion}";
+            UpdateButton.Style=(Style)FindResource("SoftButton");
+            UpdateButton.ToolTip=$"发现新版本 V{info.LatestVersion}（当前 V{info.CurrentVersion}，线路：{info.SourceLabel}），点击查看并更新";
+        }else{
+            UpdateBadgeDot.Visibility=Visibility.Collapsed;
+            UpdateButtonText.Text="检查更新";
+            UpdateButton.Style=(Style)FindResource(typeof(Button));
+            UpdateButton.ToolTip=$"当前版本 V{CurrentAppVersion()} · 点击检查 GitHub 最新版本";
+        }
+    }
+    void CheckUpdates(object s,RoutedEventArgs e){
+        var prefetched=latestUpdate is {HasUpdate:true}?latestUpdate:null;
+        var dialog=new UpdateDialog(this,CurrentAppVersion(),prefetched,ApplyUpdateHint,SaveConfiguration);
+        dialog.ShowDialog();
     }
     internal Task LoadStartupInput(string input)=>Load(input);
     async void OpenFolder(object s,RoutedEventArgs e){var d=new OpenFolderDialog{Title="请选择一个控制器的日志目录"};if(d.ShowDialog(this)==true)await Load(d.FolderName);}
@@ -89,7 +147,7 @@ public partial class MainWindow:Window {
             foreach(var segment in segments)
                 sources.Add(new(null,$"连续段 {segment.Key} · {segment.Sum(p=>(long)p.Count):N0} 行",Segment:segment.Key));
             sources.AddRange(c.Pieces.Where(p=>p.Valid).DistinctBy(p=>p.Name,StringComparer.OrdinalIgnoreCase).Select(p=>new SourceOption(p.Name,$"{(p.Snapshot?"快照":"连续卷")} · {p.Name}")));
-            catalog=c;path=input;view=null;range=null;directory=[];directoryScan=null;PlotScroll.ScrollToTop();SetOverview(c);
+            catalog=c;path=input;view=null;range=null;directory=[];directoryScan=null;directoryMoverExpanded.Clear();PlotScroll.ScrollToTop();SetOverview(c);
             PathHint.Text=Path.GetFullPath(input);PathHint.ToolTip=PathHint.Text;PathHint.Visibility=Visibility.Visible;
             updatingPeriod=true;PeriodInput.Text=manual?.ToString()??"自动";updatingPeriod=false;PeriodCaption.Text=c.Period is {} period?$"{period} ms · {(manual.HasValue?"手动":"自动")}":"未知 · 采样刻度";
             settingSources=true;SourcePicker.ItemsSource=sources;SourcePicker.SelectedIndex=sources.Count==0?-1:0;settingSources=false;
@@ -158,9 +216,51 @@ public partial class MainWindow:Window {
         if(DirectoryList is null||SearchBox is null||CategoryPicker is null)return;
         string q=SearchBox.Text.Trim();string? category=CategoryPicker.SelectedIndex>0?CategoryPicker.SelectedItem as string:null;
         var present=Target?.Items.Select(i=>i.Signal.Key).ToHashSet()??[];
-        DirectoryList.ItemsSource=directory.Where(s=>(category is null||s.Category==category)&&(q.Length==0||s.DisplayLabel.Contains(q,StringComparison.OrdinalIgnoreCase)||s.Key.Contains(q,StringComparison.OrdinalIgnoreCase)||s.Category.Contains(q,StringComparison.OrdinalIgnoreCase)||s.Field.Name.Contains(q,StringComparison.OrdinalIgnoreCase)))
-            .Select(s=>new DirectoryItem(s,present.Contains(s.Key)?$"✓  {s.DisplayLabel}":s.DisplayLabel)).ToArray();
+        var matched=directory.Where(s=>(category is null||s.Category==category)&&(q.Length==0||s.DisplayLabel.Contains(q,StringComparison.OrdinalIgnoreCase)||s.Key.Contains(q,StringComparison.OrdinalIgnoreCase)||s.Category.Contains(q,StringComparison.OrdinalIgnoreCase)||s.Field.Name.Contains(q,StringComparison.OrdinalIgnoreCase))).ToArray();
+        if(category is not null&&SignalDirectory.IsLineMoverCategory(category)&&q.Length==0&&matched.Length>0){
+            var byMover=matched.GroupBy(s=>s.DeviceId??0).ToArray();
+            short firstId=byMover[0].Key;
+            var groups=new List<DirectoryMoverGroup>(byMover.Length);
+            var items=new List<DirectoryItem>(matched.Length);
+            foreach(var g in byMover){
+                var sigs=g.ToArray();
+                bool open=directoryMoverExpanded.GetValueOrDefault((category,g.Key),g.Key==firstId);
+                var group=new DirectoryMoverGroup(g.Key,sigs,open,(id,exp)=>{directoryMoverExpanded[(category,id)]=exp;UpdateDirectoryFoldButton();});
+                groups.Add(group);
+                foreach(var s in sigs)items.Add(new(s,present.Contains(s.Key)?$"✓  {s.DisplayName}":s.DisplayName,group));
+            }
+            directoryMoverGroups=groups.ToArray();
+            var grouped=new System.Windows.Data.ListCollectionView(items);
+            grouped.GroupDescriptions.Add(new System.Windows.Data.PropertyGroupDescription(nameof(DirectoryItem.MoverGroup)));
+            DirectoryList.ItemsSource=grouped;
+            UpdateDirectoryFoldButton();
+            DirectoryFoldButton.Visibility=Visibility.Visible;
+        }else{
+            directoryMoverGroups=[];
+            if(DirectoryFoldButton is not null)DirectoryFoldButton.Visibility=Visibility.Collapsed;
+            DirectoryList.ItemsSource=matched.Select(s=>new DirectoryItem(s,present.Contains(s.Key)?$"✓  {s.DisplayLabel}":s.DisplayLabel)).ToArray();
+        }
         UpdateAddButtons();
+    }
+    void UpdateDirectoryFoldButton(){
+        if(DirectoryFoldButton is null||directoryMoverGroups.Length==0)return;
+        DirectoryFoldButton.Content=directoryMoverGroups.Any(g=>!g.IsExpanded)?"全部展开":"全部折叠";
+    }
+    void ToggleAllDirectoryMovers(object sender,RoutedEventArgs e){
+        if(directoryMoverGroups.Length==0)return;
+        bool expand=directoryMoverGroups.Any(g=>!g.IsExpanded);
+        foreach(var g in directoryMoverGroups)g.IsExpanded=expand;
+        UpdateDirectoryFoldButton();
+    }
+    void DirectoryMoverHeaderClick(object sender,MouseButtonEventArgs e){
+        if((sender as FrameworkElement)?.Tag is not DirectoryMoverGroup group)return;
+        for(var cur=e.OriginalSource as DependencyObject;cur is not null&&!ReferenceEquals(cur,sender);cur=VisualTreeHelper.GetParent(cur))
+            if(cur is System.Windows.Controls.Primitives.ButtonBase)return;
+        group.IsExpanded=!group.IsExpanded;
+        UpdateDirectoryFoldButton();
+    }
+    async void AddDirectoryMoverGroup(object sender,RoutedEventArgs e){
+        if((sender as FrameworkElement)?.Tag is DirectoryMoverGroup group)await Add(group.Signals);
     }
     void DirectorySelectionChanged(object s,SelectionChangedEventArgs e)=>UpdateAddButtons();
     Signal[] DirectorySignals(string scope)=>scope switch{
@@ -171,11 +271,13 @@ public partial class MainWindow:Window {
     void UpdateAddButtons(){
         if(AddCategoryButton is null||DirectoryList is null)return;
         bool enabled=!busy&&Target is not null;
+        bool lineMover=CategoryPicker.SelectedIndex>0&&CategoryPicker.SelectedItem is string cat&&SignalDirectory.IsLineMoverCategory(cat);
         AddSelectedButton.IsEnabled=enabled&&DirectoryList.SelectedItems.Count!=0;
         AddPageButton.IsEnabled=enabled&&DirectoryList.Items.Count!=0;
         AddCategoryButton.IsEnabled=enabled&&CategoryPicker.SelectedIndex>0;
+        AddCategoryButton.Content=lineMover?"添加全线动子":"添加整类";
         AddPageButton.ToolTip=$"添加当前筛选的全部 {DirectoryList.Items.Count:N0} 条（含滚动区外）";
-        AddCategoryButton.ToolTip="添加当前分类全部变量，忽略搜索";
+        AddCategoryButton.ToolTip=lineMover?"将当前线体全部动子（含已折叠项）一起加入目标分图，忽略搜索":"添加当前分类全部变量，忽略搜索";
     }
     async void AddDouble(object sender,MouseButtonEventArgs e){if((e.OriginalSource as DependencyObject) is {} element && ItemsControl.ContainerFromElement(DirectoryList,element) is ListBoxItem{Content:DirectoryItem item})await Add([item.Signal]);}
     async void DirectoryKey(object sender,KeyEventArgs e){if(e.Key!=Key.Enter)return;e.Handled=true;await Add(DirectorySignals("selected"));}
@@ -205,9 +307,11 @@ public partial class MainWindow:Window {
         if(sender is MonitorPanel panel&&groupChecks.TryGetValue(panel,out var check))check.IsChecked=panel.AllShown;
         if(!mutating){Render();SaveConfiguration();}
     }
-    // Legacy raw/slot-qualified channels remain usable from saved panels, not duplicated in the new directory.
+    // Legacy raw/slot-qualified and cross-line mover channels remain usable from saved panels, not duplicated in the new directory.
     static Signal? LegacyChannel(string key,IEnumerable<Signal> observed)=>SignalDirectory.Resolve(key) is {} signal&&
-        (signal.Slots is null||signal.SlotHint.Length>0||observed.Any(s=>s.SlotHint.Length>0&&s.Category==signal.Category&&s.DisplayName==signal.DisplayName))?signal:null;
+        (signal.Slots is null||signal.SlotHint.Length>0||
+         (key.StartsWith("mover/",StringComparison.Ordinal)&&observed.Any(s=>s.DeviceId==signal.DeviceId&&SignalDirectory.IsLineMoverCategory(s.Category)))||
+         observed.Any(s=>s.SlotHint.Length>0&&s.Category==signal.Category&&s.DisplayName==signal.DisplayName))?signal:null;
     void RebuildMonitor(){
         detailCache=default;
         MonitorList.Children.Clear();valueCells.Clear();memberLists.Clear();groupChecks.Clear();panelHeaders.Clear();var available=directory.ToDictionary(d=>d.Key);

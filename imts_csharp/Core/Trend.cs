@@ -12,12 +12,12 @@ public record BindingSlot(Field Id,Field Value,int PresenceOffset=0,int Presence
     internal bool Matches(ReadOnlySpan<byte> row,short? id)=>Id.Read(row)==id&&
         (PresenceLength==0||HasPayload(row,PresenceOffset,PresenceLength,SkipByte));
 }
-public record Signal(string Key,string Label,string Category,Field Field,short? DeviceId=null,BindingSlot[]? Slots=null,bool RequireAgreement=false) {
+public record Signal(string Key,string Label,string Category,Field Field,short? DeviceId=null,BindingSlot[]? Slots=null,bool RequireAgreement=false,string? ScopeLabel=null) {
     public string DisplayName=>DeviceId.HasValue&&Slots is not null?Key[(Key.LastIndexOf('/')+1)..]:Field.Name;
     public string SlotHint {
         get {int p=Key.IndexOf("/slot",StringComparison.Ordinal);return p<0||p+6>=Key.Length||Key[p+6]!='/'?"":$" · 槽{Key[p+5]}";}
     }
-    public string DisplayLabel=>DeviceId.HasValue?$"{Category} · {DisplayName}{SlotHint}":DisplayName;
+    public string DisplayLabel=>DeviceId.HasValue?$"{ScopeLabel??Category} · {DisplayName}{SlotHint}":DisplayName;
     internal double Read(ReadOnlySpan<byte> row) {
         if(Slots is null)return Field.Read(row);
         double value=double.NaN;

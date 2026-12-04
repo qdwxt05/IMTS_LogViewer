@@ -6,7 +6,11 @@ namespace Imts.Desktop;
 // reflects child state; it does not independently cycle through three values.
 public sealed class GroupCheckBox : CheckBox {
     public Action? ToggleMembers { get; set; }
-    protected override void OnToggle() => ToggleMembers?.Invoke();
+    public event RoutedEventHandler? MembersToggled;
+    protected override void OnToggle() {
+        ToggleMembers?.Invoke();
+        MembersToggled?.Invoke(this, new RoutedEventArgs());
+    }
 }
 
 public static class MonitorPanelStyle {
