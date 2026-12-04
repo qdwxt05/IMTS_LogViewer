@@ -114,6 +114,12 @@
      <Border Style="{StaticResource ToolbarDivider}"/>
      <Button x:Name="FullButton" Content="全范围" Height="28" Padding="10,0" Click="FullRange"/>
      <Button x:Name="TailButton" Content="末段 1 秒" Height="28" Padding="10,0" Click="TailRange"/>
+     <ToggleButton x:Name="PinRulersButton" Style="{StaticResource ToolbarToggle}" Height="28" Padding="9,0" Checked="PinRulersChanged" Unchecked="PinRulersChanged" ToolTip="开启后，缩放、改时间范围或平移波形时，两条标尺固定在当前屏幕相对位置不动" AutomationProperties.Name="标尺停靠固定相对位置">
+      <StackPanel Orientation="Horizontal">
+       <Path Width="11" Height="11" Margin="0,0,5,0" VerticalAlignment="Center" Stretch="Uniform" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 4,1.5 L 8,1.5 L 7.5,5.5 L 10,7.5 L 2,7.5 L 4.5,5.5 Z M 6,7.5 L 6,11"/>
+       <TextBlock Text="标尺停靠" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=ToggleButton}}" VerticalAlignment="Center"/>
+      </StackPanel>
+     </ToggleButton>
      <Border Style="{StaticResource ToolbarDivider}"/>
      <Button x:Name="CsvButton" Content="图窗 CSV" Style="{StaticResource SoftButton}" Height="28" Padding="11,0" Click="Export"/>
      <Button x:Name="TotalButton" Content="总 CSV ▾" Height="28" Padding="10,0" Click="OpenTotalMenu"><Button.ContextMenu><ContextMenu><MenuItem Header="所选单段…" Click="ExportSegment"/><MenuItem Header="全部连续卷…" Click="ExportContinuous"/></ContextMenu></Button.ContextMenu></Button>

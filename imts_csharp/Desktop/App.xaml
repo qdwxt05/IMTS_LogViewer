@@ -596,6 +596,39 @@
    </Setter>
   </Style>
 
+  <Style x:Key="ToolbarToggle" TargetType="ToggleButton">
+   <Setter Property="Background" Value="White"/>
+   <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+   <Setter Property="BorderBrush" Value="{StaticResource Border}"/>
+   <Setter Property="Padding" Value="10,0"/>
+   <Setter Property="Margin" Value="0,0,6,0"/>
+   <Setter Property="Cursor" Value="Hand"/>
+   <Setter Property="FontSize" Value="12.5"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ToggleButton">
+      <Border x:Name="Frame" CornerRadius="6" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Accent}"/>
+        <Setter TargetName="Frame" Property="Background" Value="{StaticResource SurfaceSoft}"/>
+       </Trigger>
+       <Trigger Property="IsChecked" Value="True">
+        <Setter TargetName="Frame" Property="Background" Value="{StaticResource AccentSoft}"/>
+        <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Accent}"/>
+        <Setter Property="Foreground" Value="{StaticResource AccentText}"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+       </Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Frame" Property="Opacity" Value="0.8"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value="0.44"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+
   <!-- 曲线色标点击按钮 -->
   <Style x:Key="SwatchButton" TargetType="Button">
    <Setter Property="Width" Value="15"/>

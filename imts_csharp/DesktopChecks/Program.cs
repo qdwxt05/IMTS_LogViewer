@@ -612,6 +612,16 @@ static class Smoke {
                 typeof(TrendPlot).GetMethod("EndLeftRelease",pf)!.Invoke(plot,[pCenter]);
                 Check(range.ActiveRuler==2&&((RadioButton)w.FindName("InspectionRuler2")).IsChecked==true,"clicking badge 2 syncs inspection ruler radio button");
                 range.Zoom(.5,.5);Key(System.Windows.Input.Key.Home);Check(range.Lo==range.First&&range.Hi==range.Last,"Home restores bounds");
+                var pinBtn=(System.Windows.Controls.Primitives.ToggleButton)w.FindName("PinRulersButton");
+                Check(pinBtn.IsChecked!=true&&!range.PinRulers,"pin rulers defaults to off");
+                range.SelectRuler(1);range.Move(range.First);range.SelectRuler(2);range.Move(range.Last);
+                range.Set(range.First+.5,1.5); // docks ruler 1 to Lo, ruler 2 to Hi
+                pinBtn.IsChecked=true;
+                Check(range.PinRulers,"toolbar toggle enables ruler pinning on active viewport");
+                Key(System.Windows.Input.Key.Home);
+                Check(range.Lo==range.First&&range.Hi==range.Last&&range.PassiveCursor==range.First&&range.Cursor==range.Last,"zooming out with pin enabled keeps rulers docked on both edges");
+                pinBtn.IsChecked=false;
+                Check(!range.PinRulers,"toggling off disables ruler pinning");
             }
             Picker("InspectionPicker").SelectedItem="线体1";Ready();
             Check(chart!.Items.Count==1&&list.Items.Count==31&&list.Items.Cast<object>().Any(r=>(string?)r.GetType().GetProperty("Key")!.GetValue(r)=="line3_pdo29"),"PDO table includes the last channel");

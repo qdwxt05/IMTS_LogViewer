@@ -125,6 +125,11 @@ public partial class MainWindow:Window {
         var dialog=new UpdateDialog(this,CurrentAppVersion(),prefetched,ApplyUpdateHint,SaveConfiguration);
         dialog.ShowDialog();
     }
+    void PinRulersChanged(object s,RoutedEventArgs e){
+        bool pinned=PinRulersButton?.IsChecked==true;
+        range?.SetPinRulers(pinned);
+        inspectionRange?.SetPinRulers(pinned);
+    }
     internal Task LoadStartupInput(string input)=>Load(input);
     async void OpenFolder(object s,RoutedEventArgs e){var d=new OpenFolderDialog{Title="请选择一个控制器的日志目录"};if(d.ShowDialog(this)==true)await Load(d.FolderName);}
     async void OpenFile(object s,RoutedEventArgs e){var d=new OpenFileDialog{Title="打开单个日志",Filter="日志文件|rec_*.txt;log_*.txt|所有文件|*.*"};if(d.ShowDialog(this)==true)await Load(d.FileName);}
@@ -182,7 +187,7 @@ public partial class MainWindow:Window {
         },token);token.ThrowIfCancellationRequested();
         view=newView;
         if(index||range is null){
-            range=new TrendWindow(view.Lo,view.Hi,view.Snapshot?view.Hi:view.Lo,dualRulers:true);
+            range=new TrendWindow(view.Lo,view.Hi,view.Snapshot?view.Hi:view.Lo,dualRulers:true,pinRulers:PinRulersButton?.IsChecked==true);
             if(Ruler2Selector.IsChecked==true)range.SelectRuler(2);
         }
         Status.Text=$"{view.Blocks.Sum(b=>b.Piece.Count):N0} 行  ·  {view.Blocks.Select(b=>b.Piece.Group).Distinct().Count()} 连续段  ·  {source.Issues.Count} 条诊断";

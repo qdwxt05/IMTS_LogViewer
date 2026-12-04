@@ -254,7 +254,7 @@ public partial class MainWindow {
     void ShowInspection(InspectionData data){
         inspectionDetailCache=default;
         inspectionView=data.View;inspectionState=data.States;
-        inspectionRange??=new(inspectionView.Lo,inspectionView.Hi,inspectionView.Snapshot?inspectionView.Hi:inspectionView.Lo,dualRulers:true);
+        inspectionRange??=new(inspectionView.Lo,inspectionView.Hi,inspectionView.Snapshot?inspectionView.Hi:inspectionView.Lo,dualRulers:true,pinRulers:PinRulersButton?.IsChecked==true);
         int active=InspectionRuler2.IsChecked==true?2:1;
         inspectionRange.SelectRuler(active);
         InspectionList.Tag=active.ToString(System.Globalization.CultureInfo.InvariantCulture);

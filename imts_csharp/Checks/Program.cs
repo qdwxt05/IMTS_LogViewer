@@ -38,6 +38,21 @@ if(args[0]=="--dual-rulers"){
     Check(dual.Cursor==0&&dual.PassiveCursor==20,"active ruler is limited by data range and other ruler clamps to right edge");
     var single=new TrendWindow(0,100,5);single.Set(20,30);
     Check(!single.DualRulers&&single.Cursor==20,"inspection single ruler still follows viewport bounds");
+    // PinRulers: relative screen fractions remain locked across zoom-out, zoom-in and pan.
+    var pinned=new TrendWindow(0,100,0,dualRulers:true);
+    pinned.Set(30,20); // ruler1 docks to Lo(30)=0%, ruler2 docks to Hi(50)=100%
+    Check(pinned.Cursor==30&&pinned.PassiveCursor==50,"rulers dock at edges before pinning");
+    pinned.SetPinRulers(true);
+    pinned.Set(0,100);
+    Check(pinned.Cursor==0&&pinned.PassiveCursor==100,"zooming out keeps pinned edge rulers docked on both sides");
+    pinned.Move(25); pinned.SelectRuler(2); pinned.Move(75);
+    pinned.Set(20,40);
+    Check(Math.Abs(pinned.Cursor-50)<1e-9&&Math.Abs(pinned.PassiveCursor-30)<1e-9,"zooming in preserves 25%/75% relative positions");
+    pinned.Set(40,40);
+    Check(Math.Abs(pinned.Cursor-70)<1e-9&&Math.Abs(pinned.PassiveCursor-50)<1e-9,"panning preserves 25%/75% relative positions");
+    pinned.SetPinRulers(false);
+    pinned.Set(0,100);
+    Check(Math.Abs(pinned.Cursor-70)<1e-9&&Math.Abs(pinned.PassiveCursor-50)<1e-9,"unpinning restores data-anchored ruler behavior");
     Console.WriteLine("Dual ruler checks passed.");return;
 }
 if(args[0]=="--monitor-drag"){

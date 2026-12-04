@@ -83,15 +83,23 @@ public sealed class MonitorPanel(string name,string? group=null):INotifyProperty
 }
 public sealed class TrendWindow {
     public double First{get;} public double Last{get;} public double Lo{get;private set;} public double Hi{get;private set;}
-    double ruler1,ruler2;
+    double ruler1,ruler2,pin1,pin2;
     public double Span=>Hi-Lo;
     public bool DualRulers{get;}
+    public bool PinRulers{get;private set;}
     public int ActiveRuler{get;private set;}=1;
     public double Cursor=>ActiveRuler==1?ruler1:ruler2;
     public double PassiveCursor=>ActiveRuler==1?ruler2:ruler1;
-    public TrendWindow(double first,double last,double cursor,bool dualRulers=false) {
+    public TrendWindow(double first,double last,double cursor,bool dualRulers=false,bool pinRulers=false) {
         First=first;Last=Math.Max(first+1,last);Lo=First;Hi=Last;DualRulers=dualRulers;LastSample=Math.Max(first,last);
         Move(cursor);ruler2=Math.Abs(ruler1-First)<Math.Abs(ruler1-LastSample)?LastSample:First;
+        pin1=Fraction(ruler1);pin2=Fraction(ruler2);PinRulers=pinRulers;
+    }
+    double Fraction(double sx)=>Span>0?Math.Clamp((sx-Lo)/Span,0,1):0;
+    public void SetPinRulers(bool pinned){
+        if(PinRulers==pinned)return;
+        PinRulers=pinned;
+        if(pinned){pin1=Fraction(ruler1);pin2=Fraction(ruler2);}
     }
     public void SelectRuler(int ruler){
         if(ruler==1||(DualRulers&&ruler==2))ActiveRuler=ruler;
@@ -101,11 +109,15 @@ public sealed class TrendWindow {
     public void Set(double lo,double span)=>SetCore(lo,span,1);
     public void SetSamples(long first,long last)=>SetCore(first-(first==last?.25:0),Math.Max(.5,last-first),.5);
     double ClampToViewport(double sx){double min=Math.Max(First,Lo),max=Math.Min(LastSample,Hi);return min<=max?Math.Clamp(sx,min,max):Math.Clamp(sx,First,LastSample);}
-    void SetCore(double lo,double span,double minSpan){span=Math.Clamp(span,minSpan,Last-First);Lo=Math.Clamp(lo,First,Last-span);Hi=Lo+span;ruler1=ClampToViewport(ruler1);ruler2=ClampToViewport(ruler2);}
+    void SetCore(double lo,double span,double minSpan){
+        span=Math.Clamp(span,minSpan,Last-First);Lo=Math.Clamp(lo,First,Last-span);Hi=Lo+span;
+        if(PinRulers){ruler1=ClampToViewport(Lo+pin1*Span);ruler2=ClampToViewport(Lo+pin2*Span);}
+        else{ruler1=ClampToViewport(ruler1);ruler2=ClampToViewport(ruler2);}
+    }
     public void Scroll(double sx){ if(sx<Lo)Set(sx,Span);else if(sx>Hi)Set(sx-Span,Span);Move(sx); }
     public void Move(double sx){
         sx=ClampToViewport(sx);
-        if(ActiveRuler==1)ruler1=sx;else ruler2=sx;
+        if(ActiveRuler==1){ruler1=sx;pin1=Fraction(sx);}else{ruler2=sx;pin2=Fraction(sx);}
     }
     double LastSample{get;}
     public void Zoom(double fraction,double factor){double anchor=Lo+Span*fraction;double length=Math.Clamp(Span*factor,1,Last-First);Set(anchor-length*fraction,length);}
