@@ -16,10 +16,10 @@ public partial class MainWindow {
         public void Refresh()=>PropertyChanged?.Invoke(this,new(nameof(AllShown)));
         public event PropertyChangedEventHandler? PropertyChanged;
     }
-    sealed class InspectionMoverGroup(short id,bool expanded,Action<short,bool> onExpanded):INotifyPropertyChanged {
+    sealed class InspectionMoverGroup(short id,string noun,bool expanded,Action<short,bool> onExpanded):INotifyPropertyChanged {
         bool isExpanded=expanded;
         public short Id {get;}=id;
-        public string Title=>$"动子 {Id}";
+        public string Title=>$"{noun} {Id}";
         public List<MonitorItem> Items {get;}=[];
         public bool IsExpanded {
             get=>isExpanded;
@@ -91,14 +91,24 @@ public partial class MainWindow {
     bool Inspecting=>GroupNav?.IsChecked==true;
     DataView? ActiveData=>Inspecting?inspectionView:view;
     TrendWindow? ActiveRange=>Inspecting?inspectionRange:range;
+    static string[] OrderedBatchFields(string category){
+        string[] preferred=category switch{
+            "线体0-动子数据" or "线体1-动子数据"=>["nCuPos","nCuVelocity","nTarVelocity","nRunState","nMoverId","nCurDrvID","nLastDrvID","nNextDrvID","fPrePos"],
+            "工位"=>["nStep","nCuMoverId","bMoverArrived","bDepartureEnable","bMoverExitSta","bProcessComplete","bSafeSignal","nStationID","nTargetStationID","nTempCurMoverID","nTempTargetStaID"],
+            "入口"=>["nStep","bRequestEnter","bAllowEnter","bMoverEnterLine","nImportID","nFirstMoverId","nTargetStationID","nTempTarId"],
+            "出口"=>["nStep","bAllowExit","bMoverExitLine","bRequestExit_raw_unreliable","nExportID","nCuMoverId","nFirstMoverId","nTargetStationID"],
+            _=>[]
+        };
+        string placeholder=SignalDirectory.IsLineMoverCategory(category)?"按字段加全线…":"按字段全选…";
+        return new[]{placeholder}.Concat(preferred.Concat(SignalDirectory.CategoryMembers(category)).Distinct()).ToArray();
+    }
     void InitializeInspection(){
         InspectionAll.ToggleMembers=ToggleInspectionSection;
         InspectionPicker.ItemsSource=InspectionGroups;
         InspectionPicker.SelectedIndex=0;
-        var orderedFields=new[]{"nCuPos","nCuVelocity","nTarVelocity","nRunState","nMoverId","nCurDrvID","nLastDrvID","nNextDrvID","fPrePos"};
         settingBatchField=true;
         try{
-            InspectionBatchFieldPicker.ItemsSource=new[]{"按字段加全线…"}.Concat(orderedFields.Concat(SignalDirectory.MoverMembers).Distinct()).ToArray();
+            InspectionBatchFieldPicker.ItemsSource=OrderedBatchFields("线体0-动子数据");
             InspectionBatchFieldPicker.SelectedIndex=0;
         }finally{settingBatchField=false;}
         InspectionCalendarRange.RangeApplied+=RenderInspection;
@@ -149,7 +159,9 @@ public partial class MainWindow {
             }finally{settingChart=false;}
         }
         if(InspectionChartPicker.SelectedItem is not InspectionGroup chart){
-            ClearChart(SignalDirectory.IsLineMoverCategory(group)?"当前线体未发现动子数据":"没有可用设备图");
+            ClearChart(SignalDirectory.IsLineMoverCategory(group)?"当前线体未发现动子数据"
+                :SignalDirectory.HasDeviceIds(group)?$"当前日志未发现{SignalDirectory.DeviceNoun(group)}数据"
+                :"没有可用设备图");
             return Task.CompletedTask;
         }
         if(ReferenceEquals(inspectionChart,chart)){
@@ -161,14 +173,16 @@ public partial class MainWindow {
         var panel=new MonitorPanel(chart.Name);var section=new InspectionSection();
         bool linear=group is "线体0" or "线体1";
         bool lineMover=SignalDirectory.IsLineMoverCategory(group);
+        bool groupedDevices=SignalDirectory.HasDeviceIds(group);
+        string deviceNoun=SignalDirectory.DeviceNoun(group);
         var moverGroups=new Dictionary<short,InspectionMoverGroup>();
-        short? firstMover=null;
-        if(lineMover){
+        short? firstDevice=null;
+        if(groupedDevices){
             var ids=chart.Signals.Select(s=>s.DeviceId).OfType<short>().Distinct().ToArray();
-            if(ids.Length>0)firstMover=ids[0];
+            if(ids.Length>0)firstDevice=ids[0];
             foreach(short id in ids){
-                bool open=inspectionMoverExpanded.GetValueOrDefault((group,id),id==firstMover);
-                moverGroups[id]=new(id,open,(moverId,expanded)=>inspectionMoverExpanded[(group,moverId)]=expanded);
+                bool open=inspectionMoverExpanded.GetValueOrDefault((group,id),id==firstDevice);
+                moverGroups[id]=new(id,deviceNoun,open,(deviceId,expanded)=>inspectionMoverExpanded[(group,deviceId)]=expanded);
             }
         }
         var rows=new List<InspectionRow>(chart.Signals.Length);
@@ -176,13 +190,15 @@ public partial class MainWindow {
             panel.Add(signal);
             var item=panel.Items[^1];
             bool defaultShown=lineMover
-                ?signal.DeviceId==firstMover&&signal.DisplayName=="nCuPos"
-                :linear
-                    ?SignalDirectory.IsPdo(signal.Field)&&signal.Key.EndsWith("pdo00",StringComparison.Ordinal)
-                    :chart.ObservedId||signal.DeviceId is null;
+                ?signal.DeviceId==firstDevice&&signal.DisplayName=="nCuPos"
+                :groupedDevices
+                    ?signal.DeviceId==firstDevice
+                    :linear
+                        ?SignalDirectory.IsPdo(signal.Field)&&signal.Key.EndsWith("pdo00",StringComparison.Ordinal)
+                        :chart.ObservedId||signal.DeviceId is null;
             item.Shown=inspectionChecks.GetValueOrDefault(signal.Key,defaultShown);
             section.Items.Add(item);
-            InspectionMoverGroup? moverGroup=lineMover&&signal.DeviceId is short id&&moverGroups.TryGetValue(id,out var found)?found:null;
+            InspectionMoverGroup? moverGroup=groupedDevices&&signal.DeviceId is short id&&moverGroups.TryGetValue(id,out var found)?found:null;
             moverGroup?.Items.Add(item);
             rows.Add(new(item,moverGroup));
         }
@@ -190,12 +206,22 @@ public partial class MainWindow {
         inspectionRows=rows.ToArray();
         inspectionMoverGroups=moverGroups.Values.ToArray();
         InspectionAll.DataContext=section;InspectionAll.IsEnabled=section.Items.Count>0;
-        if(lineMover&&inspectionMoverGroups.Length>0){
+        if(groupedDevices&&inspectionMoverGroups.Length>0){
             var grouped=new ListCollectionView(inspectionRows);
             grouped.GroupDescriptions.Add(new PropertyGroupDescription(nameof(InspectionRow.MoverGroup)));
             InspectionList.ItemsSource=grouped;
-            string lineCaption=group=="线体0-动子数据"?"线体0 槽位":"线体1 槽位";
-            InspectionMoverSummary.Text=$"{lineCaption} · 共 {inspectionMoverGroups.Length} 个动子";
+            InspectionMoverSummary.Text=lineMover
+                ?$"{(group=="线体0-动子数据"?"线体0 槽位":"线体1 槽位")} · 共 {inspectionMoverGroups.Length} 个动子"
+                :$"按编号分组 · 共 {inspectionMoverGroups.Length} 个{deviceNoun}";
+            InspectionSelectAllMoversButton.Content=lineMover?"全选本线动子":$"全选全部{deviceNoun}";
+            InspectionSelectAllMoversButton.ToolTip=lineMover?"将当前线体全部动子的所有变量一起加入趋势图":$"将当前全部{deviceNoun}的所有变量一起加入趋势图";
+            InspectionClearMoversButton.ToolTip=lineMover?"取消勾选当前线体所有动子变量":$"取消勾选当前全部{deviceNoun}变量";
+            InspectionBatchFieldPicker.ToolTip=lineMover?"一键将当前线体全部动子的同一字段加入趋势图":$"一键将当前全部{deviceNoun}的同一字段加入趋势图";
+            settingBatchField=true;
+            try{
+                InspectionBatchFieldPicker.ItemsSource=OrderedBatchFields(group);
+                InspectionBatchFieldPicker.SelectedIndex=0;
+            }finally{settingBatchField=false;}
             InspectionMoverBar.Visibility=Visibility.Visible;
         }else{
             InspectionList.ItemsSource=inspectionRows;

@@ -13,16 +13,17 @@ static class DeviceChecks {
             var c=LogCatalog.Open(dir.FullName,4);
             var scan=SignalDirectory.Scan(c,null);
             InspectionGroup[] Charts(string group)=>SignalDirectory.InspectionCharts(scan,[],group);
-            Check(Charts("入口").Select(g=>g.Name).SequenceEqual(new[]{"入口0","入口23","入口52"}),"entry groups must use actual IDs only");
-            Check(Charts("出口").Select(g=>g.Name).SequenceEqual(new[]{"出口31","出口60"}),"exit ID switches; blank exit 0 omitted");
-            Check(Charts("动子").Single().Name=="动子140","mover ID not clamped to old maximum; dirty zero slot is not a mover");
+            Check(Charts("入口").Single().Signals.Select(s=>s.DeviceId).Distinct().SequenceEqual(new short?[]{0,23,52}),"entry chart combines actual observed IDs only");
+            Check(Charts("出口").Single().Signals.Select(s=>s.DeviceId).Distinct().SequenceEqual(new short?[]{31,60}),"exit chart combines observed IDs; blank exit 0 omitted");
+            Check(Charts("线体0-动子数据").Single().Signals.Select(s=>s.DeviceId).Distinct().SequenceEqual(new short?[]{140})&&Charts("线体1-动子数据").Single().Signals.Select(s=>s.DeviceId).Distinct().SequenceEqual(new short?[]{140}),"line mover charts keep observed IDs without clamping");
             Check(Charts("线体0").Single().Signals.Count(s=>SignalDirectory.IsPdo(s.Field))==30&&Charts("线体1").Single().Signals.Any(s=>s.Key=="line3_pdo29"),"one chart per record bank, all its PDOs");
-            var entryZero=Charts("入口")[0];
-            Check(entryZero.Signals.Count(s=>s.DisplayName=="bAllowEnter")==1,"mirrored member appears once even if another member differs");
-            var conflict=entryZero.Signals.Where(s=>s.DisplayName=="nStep").ToArray();
+            var entrySignals=Charts("入口").Single().Signals;
+            var entryZero=entrySignals.Where(s=>s.DeviceId==0).ToArray();
+            Check(entryZero.Count(s=>s.DisplayName=="bAllowEnter")==1,"mirrored member appears once even if another member differs");
+            var conflict=entryZero.Where(s=>s.DisplayName=="nStep").ToArray();
             Check(conflict.Length==2&&conflict.All(s=>s.Key.Contains("/slot")),"conflicting simultaneous payloads remain visible separately");
-            var entrance=Charts("入口").Single(g=>g.Name=="入口23").Signals.Single(s=>s.DisplayName=="nStep");
-            var mover=Charts("动子").Single().Signals.Single(s=>s.DisplayName=="nCuPos");
+            var entrance=entrySignals.Single(s=>s.DeviceId==23&&s.DisplayName=="nStep");
+            var mover=SignalDirectory.Resolve("mover/140/nCuPos")!;
             var data=DataView.Build(c,null,[entrance,mover,..conflict]);
             Check(data.Blocks[0].Values[entrance.Key][0]==41&&double.IsNaN(data.Blocks[0].Values[entrance.Key][1]),"do not leak old entry ID across changes");
             Check(data.Blocks[0].Values[mover.Key].SequenceEqual(new double[]{100,200}),"same mover follows its position across both banks");
@@ -34,7 +35,7 @@ static class DeviceChecks {
             var segment=DataView.Build(c,null,[mover],segment:data.Blocks[1].Piece.Group);
             Check(segment.Blocks.Single().Piece.StartSeq==5&&segment.Blocks[0].Values[mover.Key][0]==300,"segment filter preserves mover identity and excludes other runs");
             var inSegment=SignalDirectory.Scan(c,null,segment:segment.Blocks[0].Piece.Group);
-            Check(SignalDirectory.InspectionCharts(inSegment,[],"入口").Select(g=>g.Name).SequenceEqual(new[]{"入口0","入口52"}),"observed IDs are local to the selected run");
+            Check(SignalDirectory.InspectionCharts(inSegment,[],"入口").Single().Signals.Select(s=>s.DeviceId).Distinct().SequenceEqual(new short?[]{0,52}),"observed IDs are local to the selected run");
             var canonical=SignalDirectory.Resolve("entry/0/nStep")!;
             var canonicalData=DataView.Build(c,null,[canonical]);
             Check(canonicalData.Blocks[0].Values[canonical.Key][0]==7&&double.IsNaN(canonicalData.Blocks[1].Values[canonical.Key][0]),"saved canonical binding leaves disagreement blank instead of selecting a slot");
@@ -59,8 +60,8 @@ static class DeviceChecks {
             var c=LogCatalog.Open(Path.Combine(root,folder));var scan=SignalDirectory.Scan(c,null);
             InspectionGroup[] Charts(string g)=>SignalDirectory.InspectionCharts(scan,[],g);
             Check(c.Pieces.Where(p=>p.Valid).Sum(p=>p.Count)==rows&&c.Pieces.Where(p=>p.Valid).Select(p=>p.Group).Distinct().Count()==segments,$"{folder}: records/segments");
-            Check(Charts("入口").Length==entries&&Charts("出口").Length==exits&&Charts("动子").Length==movers,$"{folder}: physical IDs");
-            Check(Charts("入口")[0].Signals.Count(s=>s.DisplayName=="nStep")==1&&Charts("出口").All(g=>g.Name!="出口0"),$"{folder}: deduplicate entry0; do not invent exit0");
+            Check(Charts("入口").Single().Signals.Select(s=>s.DeviceId).Distinct().Count()==entries&&Charts("出口").Single().Signals.Select(s=>s.DeviceId).Distinct().Count()==exits&&Charts("线体0-动子数据").Concat(Charts("线体1-动子数据")).SelectMany(g=>g.Signals).Select(s=>s.DeviceId).Distinct().Count()==movers,$"{folder}: physical IDs");
+            Check(Charts("入口").Single().Signals.Where(s=>s.DeviceId==0).Count(s=>s.DisplayName=="nStep")==1&&Charts("出口").Single().Signals.All(s=>s.DeviceId!=0),$"{folder}: deduplicate entry0; do not invent exit0");
             Console.WriteLine($"PASS: {folder}: {rows:N0} rows, {segments} segment(s), {movers} movers");
         }
     }

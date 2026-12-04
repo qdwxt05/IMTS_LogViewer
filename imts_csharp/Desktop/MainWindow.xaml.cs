@@ -28,11 +28,11 @@ public partial class MainWindow:Window {
     readonly Dictionary<(string Category,short Id),bool> directoryMoverExpanded=[];
     DirectoryMoverGroup[] directoryMoverGroups=[];
     record SourceOption(string? File,string Caption,int? PieceId=null,string? Segment=null);
-    sealed class DirectoryMoverGroup(short id,Signal[] signals,bool expanded,Action<short,bool> onExpanded):System.ComponentModel.INotifyPropertyChanged {
+    sealed class DirectoryMoverGroup(short id,string noun,Signal[] signals,bool expanded,Action<short,bool> onExpanded):System.ComponentModel.INotifyPropertyChanged {
         bool isExpanded=expanded;
         public short Id {get;}=id;
         public Signal[] Signals {get;}=signals;
-        public string Title=>$"动子 {Id}（{Signals.Length} 项）";
+        public string Title=>$"{noun} {Id}（{Signals.Length} 项）";
         public bool IsExpanded {
             get=>isExpanded;
             set{if(isExpanded==value)return;isExpanded=value;onExpanded(Id,value);PropertyChanged?.Invoke(this,new(nameof(IsExpanded)));}
@@ -222,7 +222,8 @@ public partial class MainWindow:Window {
         string q=SearchBox.Text.Trim();string? category=CategoryPicker.SelectedIndex>0?CategoryPicker.SelectedItem as string:null;
         var present=Target?.Items.Select(i=>i.Signal.Key).ToHashSet()??[];
         var matched=directory.Where(s=>(category is null||s.Category==category)&&(q.Length==0||s.DisplayLabel.Contains(q,StringComparison.OrdinalIgnoreCase)||s.Key.Contains(q,StringComparison.OrdinalIgnoreCase)||s.Category.Contains(q,StringComparison.OrdinalIgnoreCase)||s.Field.Name.Contains(q,StringComparison.OrdinalIgnoreCase))).ToArray();
-        if(category is not null&&SignalDirectory.IsLineMoverCategory(category)&&q.Length==0&&matched.Length>0){
+        if(category is not null&&SignalDirectory.HasDeviceIds(category)&&q.Length==0&&matched.Length>0){
+            string noun=SignalDirectory.DeviceNoun(category);
             var byMover=matched.GroupBy(s=>s.DeviceId??0).ToArray();
             short firstId=byMover[0].Key;
             var groups=new List<DirectoryMoverGroup>(byMover.Length);
@@ -230,9 +231,12 @@ public partial class MainWindow:Window {
             foreach(var g in byMover){
                 var sigs=g.ToArray();
                 bool open=directoryMoverExpanded.GetValueOrDefault((category,g.Key),g.Key==firstId);
-                var group=new DirectoryMoverGroup(g.Key,sigs,open,(id,exp)=>{directoryMoverExpanded[(category,id)]=exp;UpdateDirectoryFoldButton();});
+                var group=new DirectoryMoverGroup(g.Key,noun,sigs,open,(id,exp)=>{directoryMoverExpanded[(category,id)]=exp;UpdateDirectoryFoldButton();});
                 groups.Add(group);
-                foreach(var s in sigs)items.Add(new(s,present.Contains(s.Key)?$"✓  {s.DisplayName}":s.DisplayName,group));
+                foreach(var s in sigs){
+                    string name=s.DisplayName+s.SlotHint;
+                    items.Add(new(s,present.Contains(s.Key)?$"✓  {name}":name,group));
+                }
             }
             directoryMoverGroups=groups.ToArray();
             var grouped=new System.Windows.Data.ListCollectionView(items);
@@ -276,13 +280,18 @@ public partial class MainWindow:Window {
     void UpdateAddButtons(){
         if(AddCategoryButton is null||DirectoryList is null)return;
         bool enabled=!busy&&Target is not null;
-        bool lineMover=CategoryPicker.SelectedIndex>0&&CategoryPicker.SelectedItem is string cat&&SignalDirectory.IsLineMoverCategory(cat);
+        string? cat=CategoryPicker.SelectedIndex>0?CategoryPicker.SelectedItem as string:null;
+        bool lineMover=cat is not null&&SignalDirectory.IsLineMoverCategory(cat);
+        bool groupedDevices=cat is not null&&SignalDirectory.HasDeviceIds(cat);
+        string noun=cat is not null?SignalDirectory.DeviceNoun(cat):"设备";
         AddSelectedButton.IsEnabled=enabled&&DirectoryList.SelectedItems.Count!=0;
         AddPageButton.IsEnabled=enabled&&DirectoryList.Items.Count!=0;
         AddCategoryButton.IsEnabled=enabled&&CategoryPicker.SelectedIndex>0;
-        AddCategoryButton.Content=lineMover?"添加全线动子":"添加整类";
+        AddCategoryButton.Content=lineMover?"添加全线动子":groupedDevices?$"添加全部{noun}":"添加整类";
         AddPageButton.ToolTip=$"添加当前筛选的全部 {DirectoryList.Items.Count:N0} 条（含滚动区外）";
-        AddCategoryButton.ToolTip=lineMover?"将当前线体全部动子（含已折叠项）一起加入目标分图，忽略搜索":"添加当前分类全部变量，忽略搜索";
+        AddCategoryButton.ToolTip=lineMover?"将当前线体全部动子（含已折叠项）一起加入目标分图，忽略搜索"
+            :groupedDevices?$"将当前全部{noun}（含已折叠项）一起加入目标分图，忽略搜索"
+            :"添加当前分类全部变量，忽略搜索";
     }
     async void AddDouble(object sender,MouseButtonEventArgs e){if((e.OriginalSource as DependencyObject) is {} element && ItemsControl.ContainerFromElement(DirectoryList,element) is ListBoxItem{Content:DirectoryItem item})await Add([item.Signal]);}
     async void DirectoryKey(object sender,KeyEventArgs e){if(e.Key!=Key.Enter)return;e.Handled=true;await Add(DirectorySignals("selected"));}
@@ -316,7 +325,7 @@ public partial class MainWindow:Window {
     static Signal? LegacyChannel(string key,IEnumerable<Signal> observed)=>SignalDirectory.Resolve(key) is {} signal&&
         (signal.Slots is null||signal.SlotHint.Length>0||
          (key.StartsWith("mover/",StringComparison.Ordinal)&&observed.Any(s=>s.DeviceId==signal.DeviceId&&SignalDirectory.IsLineMoverCategory(s.Category)))||
-         observed.Any(s=>s.SlotHint.Length>0&&s.Category==signal.Category&&s.DisplayName==signal.DisplayName))?signal:null;
+         observed.Any(s=>s.SlotHint.Length>0&&s.Category==signal.Category&&s.DeviceId==signal.DeviceId&&s.DisplayName==signal.DisplayName))?signal:null;
     void RebuildMonitor(){
         detailCache=default;
         MonitorList.Children.Clear();valueCells.Clear();memberLists.Clear();groupChecks.Clear();panelHeaders.Clear();var available=directory.ToDictionary(d=>d.Key);

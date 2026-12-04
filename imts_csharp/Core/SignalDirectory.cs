@@ -26,7 +26,9 @@ public static class SignalDirectory {
     static readonly Signal[] common=Layout.Fields.Where(f=>!slot.IsMatch(f.Name)&&IoKind(f.Name)<0).Select(Raw).ToArray();
     public static string LineMoverCategory(int line)=>$"线体{line}-动子数据";
     public static bool IsLineMoverCategory(string category)=>category is "线体0-动子数据" or "线体1-动子数据";
+    public static string DeviceNoun(string category)=>category switch{"入口"=>"入口","出口"=>"出口","工位"=>"工位","线体0-动子数据" or "线体1-动子数据"=>"动子",_=>"设备"};
     public static string[] MoverMembers=>[..members[2]];
+    public static string[] CategoryMembers(string category)=>category switch{"入口"=>[..members[0]],"出口"=>[..members[1]],"线体0-动子数据" or "线体1-动子数据"=>[..members[2]],"工位"=>[..members[3]],_=>[]};
 
     static string Prefix(Field id)=>id.Name[..(id.Name.LastIndexOf('_')+1)];
     static string Member(Field field){
@@ -78,8 +80,8 @@ public static class SignalDirectory {
             var f=fields[Prefix(source)+member];
             return id!=0?new BindingSlot(source,f):io?new(source,f,source.Offset-10,14,3):new(source,f,source.Offset-12,18);
         }).ToArray();
-        string category=$"{captions[kind]}{id}",key=$"{kinds[kind]}/{id}/"+(onlySlot is int s?$"slot{s}/":"")+member;
-        return new(key,member,category,bindings[0].Value,id,bindings,RequireAgreement:io&&onlySlot is null);
+        string category=captions[kind],scope=$"{captions[kind]}{id}",key=$"{kinds[kind]}/{id}/"+(onlySlot is int s?$"slot{s}/":"")+member;
+        return new(key,member,category,bindings[0].Value,id,bindings,RequireAgreement:io&&onlySlot is null,ScopeLabel:scope);
     }
     public static bool HasDeviceIds(string group)=>group is "入口" or "出口" or "工位" or "线体0-动子数据" or "线体1-动子数据";
     public static InspectionGroup[] Inspect(SignalScan scan,IEnumerable<Signal> configured,string group)=>

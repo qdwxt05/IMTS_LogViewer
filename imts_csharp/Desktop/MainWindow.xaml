@@ -150,7 +150,7 @@
          <Border Margin="0,0,6,0" Padding="4,1" HorizontalAlignment="Right" VerticalAlignment="Center" CornerRadius="4" BorderThickness="1" BorderBrush="{StaticResource Border}" Background="{StaticResource SurfaceSoft}" IsHitTestVisible="False"><TextBlock x:Name="SearchShortcutHint" Text="Ctrl+F" FontFamily="Consolas" FontSize="10" Foreground="{StaticResource Muted}"/></Border>
         </Grid>
         <DockPanel Margin="0,0,0,5">
-         <Button x:Name="DirectoryFoldButton" DockPanel.Dock="Right" Content="全部展开" Visibility="Collapsed" Padding="8,3" FontSize="11.5" Margin="5,0,0,0" Click="ToggleAllDirectoryMovers" ToolTip="展开或折叠当前线体全部动子分组"/>
+         <Button x:Name="DirectoryFoldButton" DockPanel.Dock="Right" Content="全部展开" Visibility="Collapsed" Padding="8,3" FontSize="11.5" Margin="5,0,0,0" Click="ToggleAllDirectoryMovers" ToolTip="展开或折叠当前分类全部设备分组"/>
          <ComboBox Style="{StaticResource WorkbenchSelect}" x:Name="CategoryPicker" SelectionChanged="CategoryChanged" AutomationProperties.Name="变量分类"/>
         </DockPanel>
        </StackPanel>
@@ -177,7 +177,7 @@
                <Expander Style="{StaticResource GroupFoldExpander}" IsExpanded="{Binding Name.IsExpanded, Mode=TwoWay}">
                 <Expander.Header>
                  <DockPanel Background="Transparent" PreviewMouseLeftButtonUp="DirectoryMoverHeaderClick" Tag="{Binding Name}" Cursor="Hand">
-                  <Button DockPanel.Dock="Right" Content="+ 加入" Padding="7,1" FontSize="11" Margin="6,0,0,0" Tag="{Binding Name}" Click="AddDirectoryMoverGroup" ToolTip="将该动子的全部变量加入目标分图"/>
+                  <Button DockPanel.Dock="Right" Content="+ 加入" Padding="7,1" FontSize="11" Margin="6,0,0,0" Tag="{Binding Name}" Click="AddDirectoryMoverGroup" ToolTip="将该设备的全部变量加入目标分图"/>
                   <TextBlock Text="{Binding Name.Title}" FontSize="12" FontWeight="SemiBold" Foreground="{StaticResource Ink}" VerticalAlignment="Center"/>
                  </DockPanel>
                 </Expander.Header>
@@ -252,7 +252,7 @@
           <Button x:Name="InspectionSelectAllMoversButton" Style="{StaticResource SoftButton}" Content="全选本线动子" Padding="8,2" FontSize="11.5" Margin="0,0,4,0" Click="SelectAllInspectionMovers" ToolTip="将当前线体全部动子的所有变量一起加入趋势图"/>
           <Button x:Name="InspectionClearMoversButton" Content="清空" Padding="7,2" FontSize="11.5" Margin="0,0,6,0" Click="ClearAllInspectionMovers" ToolTip="取消勾选当前线体所有动子变量"/>
          </StackPanel>
-         <ComboBox x:Name="InspectionBatchFieldPicker" Style="{StaticResource WorkbenchSelect}" Height="25" FontSize="11.5" SelectionChanged="InspectionBatchFieldChanged" AutomationProperties.Name="按字段批量勾选本线全部动子" ToolTip="一键将当前线体全部动子的同一字段加入趋势图"/>
+         <ComboBox x:Name="InspectionBatchFieldPicker" Style="{StaticResource WorkbenchSelect}" Height="25" FontSize="11.5" SelectionChanged="InspectionBatchFieldChanged" AutomationProperties.Name="按字段批量勾选全部设备" ToolTip="一键将当前全部设备的同一字段加入趋势图"/>
         </DockPanel>
        </StackPanel>
       </Border>
@@ -267,7 +267,7 @@
               <Expander Style="{StaticResource GroupFoldExpander}" IsExpanded="{Binding Name.IsExpanded, Mode=TwoWay}">
                <Expander.Header>
                 <DockPanel Background="Transparent" PreviewMouseLeftButtonUp="InspectionMoverHeaderClick" Tag="{Binding Name}" Cursor="Hand">
-                 <local:GroupCheckBox DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,6,0" IsChecked="{Binding Name.AllShown, Mode=OneWay}" Tag="{Binding Name}" MembersToggled="ToggleInspectionMoverGroup" AutomationProperties.Name="{Binding Name.Title}" ToolTip="勾选或取消该动子全部变量"/>
+                 <local:GroupCheckBox DockPanel.Dock="Left" VerticalAlignment="Center" Margin="0,0,6,0" IsChecked="{Binding Name.AllShown, Mode=OneWay}" Tag="{Binding Name}" MembersToggled="ToggleInspectionMoverGroup" AutomationProperties.Name="{Binding Name.Title}" ToolTip="勾选或取消该分组全部变量"/>
                  <Border DockPanel.Dock="Right" CornerRadius="8" Background="White" BorderBrush="{StaticResource Border}" BorderThickness="1" Padding="6,1" Margin="6,0,2,0" VerticalAlignment="Center">
                   <TextBlock Text="{Binding Name.SelectedSummary}" FontSize="10.5" Foreground="{StaticResource Muted}"/>
                  </Border>

@@ -77,12 +77,12 @@ if(args[0]=="--raw-names"){
     var line0Mover=SignalDirectory.Resolve("line0_mover/3/nCuPos")!;
     var line1Mover=SignalDirectory.Resolve("line1_mover/3/nCuPos")!;
     var station=SignalDirectory.Resolve("station/2/nStationID")!;
-    Check(mover.DisplayName=="nCuPos"&&mover.DisplayLabel=="动子3 · nCuPos"&&station.DisplayName=="nStationID","dynamic devices use the original member without pretending to be a fixed slot");
+    Check(mover.DisplayName=="nCuPos"&&mover.DisplayLabel=="动子3 · nCuPos"&&station.Category=="工位"&&station.ScopeLabel=="工位2"&&station.DisplayName=="nStationID"&&station.DisplayLabel=="工位2 · nStationID","dynamic devices use category grouping and preserve display labels");
     Check(line0Mover.Category=="线体0-动子数据"&&line0Mover.DisplayName=="nCuPos"&&line0Mover.DisplayLabel=="线体0 · 动子3 · nCuPos"&&line0Mover.Slots!.Length==8&&line0Mover.Slots.All(s=>s.Value.Name.StartsWith("line0_mover")),"line 0 mover binds only line 0 mover slots");
     Check(line1Mover.Category=="线体1-动子数据"&&line1Mover.DisplayName=="nCuPos"&&line1Mover.DisplayLabel=="线体1 · 动子3 · nCuPos"&&line1Mover.Slots!.Length==8&&line1Mover.Slots.All(s=>s.Value.Name.StartsWith("line3_mover")),"line 1 mover binds only line 3 mover slots");
     var io=SignalDirectory.Resolve("entry/2/nStep")!;
     var separate=SignalDirectory.Resolve("entry/2/slot1/nStep")!;
-    Check(io.DisplayName=="nStep"&&io.SlotHint==""&&separate.DisplayName=="nStep"&&separate.SlotHint==" · 槽1","conflicts retain original member names with separate slot hint");
+    Check(io.Category=="入口"&&io.ScopeLabel=="入口2"&&io.DisplayName=="nStep"&&io.SlotHint==""&&separate.Category=="入口"&&separate.ScopeLabel=="入口2"&&separate.DisplayName=="nStep"&&separate.SlotHint==" · 槽1","conflicts retain original member names with separate slot hint");
     Check(SignalDirectory.Resolve("entry0_nStep")!.Label=="entry0_nStep","existing CSV label stays unchanged");
     Console.WriteLine("PASS: all raw field names, dynamic device members and duplicate ID slot names");return;
 }
@@ -162,7 +162,7 @@ foreach (var line in lines) {
     var hit = view.Find(view.Hi);
     Check(hit is not null && hit.Row==x[7].Split(':')[1].ToInt() && hit.Sequence==x[7].Split(':')[2].ToInt() && hit.Name==x[7].Split(':')[0], "source row / sequence at end");
     if(x[0].EndsWith("log_4.txt",StringComparison.OrdinalIgnoreCase)) {
-        Check(view.Snapshot&&view.Hi==0&&SignalDirectory.Build(c,Path.GetFileName(x[0])).Any(s=>s.Category=="入口0"&&s.Field.Name.EndsWith("nImportID")),"terminal snapshot and active slot 0 retained");
+        Check(view.Snapshot&&view.Hi==0&&SignalDirectory.Build(c,Path.GetFileName(x[0])).Any(s=>s.Category=="入口"&&s.DeviceId==0&&s.ScopeLabel=="入口0"&&s.Field.Name.EndsWith("nImportID")),"terminal snapshot and active slot 0 retained");
         var temp=Path.Combine(Path.GetTempPath(),$"imts-check-{Guid.NewGuid():N}.csv");
         try {
             Check(view.WriteCsv(temp,new[]{sig},-2,0)==3,"window CSV exact sample count");

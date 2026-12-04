@@ -183,7 +183,7 @@ static class Smoke {
         if(args[0]=="--v2-workspace"){try{return WorkspaceV2();}catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{app.Shutdown();}}
         if(args[0]=="--inspection-perf"){try{return InspectionPerf(args[1]);}finally{app.Shutdown();}}
         if(args[0]=="--inspection-demo"){try{return InspectionDemo(args[1],args[2],args.Length>3?int.Parse(args[3]):1340);}finally{app.Shutdown();}}
-        if(args[0]=="--mover-demo"){try{return MoverDemo(args[1],args[2],args[3]);}finally{app.Shutdown();}}
+        if(args[0]=="--mover-demo"){try{return MoverDemo(args[1],args[2],args[3],args.Length>4?args[4]:null);}finally{app.Shutdown();}}
         if(args[0]=="--update-demo"){try{return UpdateDemo(args[1],args.Length>2?args[2]:null);}finally{app.Shutdown();}}
         if(args[0]=="--perf"){try{return Perf(args[1]);}finally{app.Shutdown();}}
         if(args[0]=="--instant-range"){try{return InstantRange();}finally{app.Shutdown();}}
@@ -411,8 +411,8 @@ static class Smoke {
             var groupBounds=groupData.VisibleCalendarRange(groupedRange.Lo,groupedRange.Hi)!.Value;
             Check(groupedStart.SelectedDate==groupBounds.First.Date&&((TimeWheelPicker)groupedTimeline.FindName("StartTime")).Text==groupBounds.First.ToString("HH:mm:ss",System.Globalization.CultureInfo.InvariantCulture),"grouped timeline follows its own viewport");
             void CheckDefaultId(){
-                Check(charts.Items.Count>0&&groupList.Items.Count>0&&groupList.Items.Groups is null,"one flat variable table, other observed IDs selectable");
-                Check(groupList.Items.Cast<object>().All(Shown),"default device chart is fully selected");
+                Check(charts.Items.Count==1&&((FrameworkElement)window.FindName("InspectionDeviceRow")).Visibility==Visibility.Collapsed&&((FrameworkElement)window.FindName("InspectionMoverBar")).Visibility==Visibility.Visible&&groupList.Items.Groups is not null&&groupList.Items.Groups.Count>=1,"device category uses one combined chart with collapsible observed ID groups");
+                var groups=(Array)GetField("inspectionMoverGroups");var firstGroup=groups.GetValue(0)!;var firstId=(short)Prop(firstGroup,"Id");Check((bool)Prop(firstGroup,"IsExpanded")&&groups.Cast<object>().Skip(1).All(g=>!(bool)Prop(g,"IsExpanded"))&&groupList.Items.Cast<object>().Where(r=>(short)Prop(Prop(r,"MoverGroup"),"Id")==firstId).All(Shown)&&groupList.Items.Cast<object>().Where(r=>(short)Prop(Prop(r,"MoverGroup"),"Id")!=firstId).All(r=>!Shown(r)),"first device group starts expanded and checked while others start collapsed and unchecked");
             }
             Choose("入口");
             Check(groupList.Items.Cast<object>().Any(r=>((string)Prop(r,"Label")).StartsWith("nStep")),"entry step retains original identifier");
@@ -516,8 +516,9 @@ static class Smoke {
             foreach(var row in pdo.TakeLast(2))row.GetType().GetProperty("Shown")!.SetValue(row,true);
             Check(panel.Items.Where(x=>x.Shown).Select(x=>x.Signal.Key).ToHashSet().IsSupersetOf(new[]{"line3_pdo28","line3_pdo29"}),"multiple PDO variables can be plotted together");
             Choose("入口");
-            Check(charts.Items.Cast<InspectionGroup>().Select(x=>x.Name).SequenceEqual(new[]{"入口0","入口1"}),"only observed entry IDs appear; no slot fallback classes");
-            Check(list.Items.Cast<object>().Count(r=>(string)r.GetType().GetProperty("Label")!.GetValue(r)! == "nStep")==1,"mirrored step shown once under original name");
+            Check(charts.Items.Count==1&&Named<FrameworkElement>("InspectionDeviceRow").Visibility==Visibility.Collapsed,"entry uses one combined grouped chart");
+            Check(list.Items.Groups is not null&&list.Items.Groups.Count==2&&charts.Items.Cast<InspectionGroup>().Single().Signals.Select(s=>s.DeviceId).Distinct().SequenceEqual(new short?[]{0,1}),"only observed entry IDs appear as groups");
+            Check(list.Items.Cast<object>().Count(r=>Key(r).StartsWith("entry/0/",StringComparison.Ordinal)&&(string)r.GetType().GetProperty("Label")!.GetValue(r)! == "nStep")==1,"mirrored step shown once under original name");
             Choose("线体1");
             Check(ReferenceEquals(lineView,Field("inspectionView").GetValue(w)),"revisiting the line reuses its decoded samples and indexes");
             source.SelectedIndex=0;
@@ -554,20 +555,20 @@ static class Smoke {
             var g=(RadioButton)w.FindName("GroupNav");g.IsChecked=true;
             Picker("InspectionPicker").SelectedItem="入口"; Ready();
             var list=(DataGrid)w.FindName("InspectionList");
-            void Select(string name){chart!.SelectedItem=chart.Items.Cast<InspectionGroup>().Single(i=>i.Name==name);Ready();}
-            Select("入口2");
+            Check(chart!.Items.Count==1&&((FrameworkElement)w.FindName("InspectionDeviceRow")).Visibility==Visibility.Collapsed&&((FrameworkElement)w.FindName("InspectionMoverBar")).Visibility==Visibility.Visible&&(string)((Button)w.FindName("InspectionSelectAllMoversButton")).Content=="全选全部入口"&&list.Items.Groups is not null&&list.Items.Groups.Count==3,"entry category folds into 3 observed ID groups without secondary dropdown");
+            var entryGroups=((Array)Field("inspectionMoverGroups").GetValue(w)!).Cast<object>().ToArray();Check(entryGroups.Select(x=>(string)x.GetType().GetProperty("Title")!.GetValue(x)!).SequenceEqual(new[]{"入口 0","入口 2","入口 7"})&&(bool)entryGroups[0].GetType().GetProperty("IsExpanded")!.GetValue(entryGroups[0])!&&!(bool)entryGroups[1].GetType().GetProperty("IsExpanded")!.GetValue(entryGroups[1])!,"entry group headers start with first expanded and rest collapsed");
             Check(w.FindName("InspectionRuler1") is RadioButton{IsChecked:true},"first ruler visibly selected by default");
             var otherWindow=new MainWindow(null);otherWindow.Close();
             Check(w.FindName("InspectionRuler1") is RadioButton{IsChecked:true}&&w.FindName("Ruler1Selector") is RadioButton{IsChecked:true}&&g.IsChecked==true,"another window cannot clear page or ruler selectors");
-            Check(list.Items.Count>0&&list.Items.Cast<object>().All(r=>((string)r.GetType().GetProperty("Key")!.GetValue(r)!).StartsWith("entry/2/")),"device chart contains only selected ID");
+            Check(list.Items.Cast<object>().Where(r=>((string)r.GetType().GetProperty("Key")!.GetValue(r)!).StartsWith("entry/0/")).All(r=>(bool)r.GetType().GetProperty("Shown")!.GetValue(r)!)&&list.Items.Cast<object>().Where(r=>!((string)r.GetType().GetProperty("Key")!.GetValue(r)!).StartsWith("entry/0/")).All(r=>!(bool)r.GetType().GetProperty("Shown")!.GetValue(r)!),"first entry fully checked by default and others unchecked");((Button)w.FindName("InspectionClearMoversButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));var entryBatch=Picker("InspectionBatchFieldPicker");entryBatch.SelectedItem="nStep";Check(entryBatch.SelectedIndex==0&&list.Items.Cast<object>().Where(r=>(bool)r.GetType().GetProperty("Shown")!.GetValue(r)!).Select(r=>(string)r.GetType().GetProperty("Key")!.GetValue(r)!).Order().SequenceEqual(new[]{"entry/0/nStep","entry/2/slot0/nStep","entry/2/slot1/nStep","entry/7/nStep"}),"batch field picker selects nStep across all observed entries including duplicate slots");((Button)w.FindName("InspectionClearMoversButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));Method("ToggleInspectionMoverGroup").Invoke(w,[new FrameworkElement{Tag=entryGroups[1]},new RoutedEventArgs()]);Check(list.Items.Cast<object>().Where(r=>(bool)r.GetType().GetProperty("Shown")!.GetValue(r)!).All(r=>((string)r.GetType().GetProperty("Key")!.GetValue(r)!).StartsWith("entry/2/")),"toggling entry 2 group selects only entry 2");
             var row=list.Items.Cast<object>().Single(r=>(string?)r.GetType().GetProperty("Key")!.GetValue(r)=="entry/2/slot1/nStep");
             Check((string?)row.GetType().GetProperty("Value1")?.GetValue(row)=="200"&&(string?)row.GetType().GetProperty("Value2")?.GetValue(row)=="220","both rulers read raw duplicate-slot samples");
             ((RadioButton)w.FindName("InspectionRuler2")).IsChecked=true;
             var range=(TrendWindow)Field("inspectionRange").GetValue(w)!;
             Check(range.DualRulers&&range.ActiveRuler==2,"group ruler 2 selected");
-            range.Move(1); Select("入口7");
+            range.Move(1); Picker("InspectionPicker").SelectedItem="工位"; Ready(); Check(chart!.Items.Count==1&&((FrameworkElement)w.FindName("InspectionDeviceRow")).Visibility==Visibility.Collapsed&&list.Items.Groups!.Count==2&&(string)((Button)w.FindName("InspectionSelectAllMoversButton")).Content=="全选全部工位","station category uses collapsible station ID groups"); Picker("InspectionPicker").SelectedItem="出口"; Ready(); Check(chart!.Items.Count==1&&((FrameworkElement)w.FindName("InspectionDeviceRow")).Visibility==Visibility.Collapsed&&list.Items.Groups!.Count==2&&(string)((Button)w.FindName("InspectionSelectAllMoversButton")).Content=="全选全部出口","exit category uses collapsible exit ID groups");
             Check(ReferenceEquals(range,Field("inspectionRange").GetValue(w))&&range.Cursor==1,"switching devices keeps the viewport and rulers");
-            Select("入口2");range.Move(0);
+            Picker("InspectionPicker").SelectedItem="入口"; Ready(); range.Move(0);
             var events=(DataGrid)w.FindName("EventList");
             Wait((Task)Method("QueryEvents").Invoke(w,null)!);
             Check(events.Items.Count>0&&events.Items.Cast<object>().All(x=>((string)x.GetType().GetProperty("Name")!.GetValue(x)!).StartsWith("入口2 · ")),"jump lookup uses only visible signals from the current device chart");
@@ -652,6 +653,13 @@ static class Smoke {
             int beforeCount=targetPanel.Items.Count;
             Wait((Task)Method("Add").Invoke(w,new object[]{Method("DirectorySignals").Invoke(w,new object[]{"category"})!})!);
             Check(targetPanel.Items.Count==beforeCount+18&&targetPanel.Items.Any(i=>i.Signal.Key=="line0_mover/1/nCuPos")&&targetPanel.Items.Any(i=>i.Signal.Key=="line0_mover/3/nCuPos"),"adding entire line-mover category adds all movers on that line even when collapsed");
+            dirCat.SelectedItem="入口";
+            Check(dirList.Items.Groups is not null&&dirList.Items.Groups.Count==3&&dirFoldBtn.Visibility==Visibility.Visible&&(string)addCatBtn.Content=="添加全部入口","trend directory folds entry category by observed entry ID");
+            Check(dirList.Items.Cast<object>().Any(x=>(string)x.GetType().GetProperty("Caption")!.GetValue(x)! == "nStep · 槽1"),"folded entry directory keeps slot hint on conflicting fields");
+            dirCat.SelectedItem="工位";
+            Check(dirList.Items.Groups is not null&&dirList.Items.Groups.Count==2&&dirFoldBtn.Visibility==Visibility.Visible&&(string)addCatBtn.Content=="添加全部工位","trend directory folds station category by observed station ID");
+            dirCat.SelectedItem="出口";
+            Check(dirList.Items.Groups is not null&&dirList.Items.Groups.Count==2&&dirFoldBtn.Visibility==Visibility.Visible&&(string)addCatBtn.Content=="添加全部出口","trend directory folds exit category by observed exit ID");
             g.IsChecked=true;Ready();
             Check(list.Items.Count==31&&chart.SelectedIndex==0,"rapid navigation keeps the selected chart");
             Console.WriteLine("PASS: device charts, line PDO table, independent dual readings, event toolbar and page switching");return 0;
@@ -681,14 +689,16 @@ static class Smoke {
         Set(1,"line0_mover0_nMoverId",1);SetInt(1,"line0_mover0_nCuPos",1200);
         Set(0,"line3_mover0_nMoverId",2);SetInt(0,"line3_mover0_nCuPos",2100);
         Set(1,"line3_mover1_nMoverId",3);SetInt(1,"line3_mover1_nCuPos",9300);
+        Set(0,"line0_station0_nStationID",1);Set(0,"line0_station0_nStep",11);
+        Set(1,"line3_station0_nStationID",5);Set(1,"line3_station0_nStep",55);
         File.WriteAllBytes(path,raw);
         var catalog=LogCatalog.Open(path,4);var scan=SignalDirectory.Scan(catalog,null);
-        var entry=SignalDirectory.Inspect(scan,[],"入口");var exit=SignalDirectory.Inspect(scan,[],"出口");
+        var entry=SignalDirectory.Inspect(scan,[],"入口");var exit=SignalDirectory.Inspect(scan,[],"出口");var station=SignalDirectory.Inspect(scan,[],"工位");
         var lm0=SignalDirectory.Inspect(scan,[],"线体0-动子数据");var lm1=SignalDirectory.Inspect(scan,[],"线体1-动子数据");
         Check(lm0.Length==1&&lm0[0].Signals.Select(s=>s.DeviceId).Distinct().SequenceEqual(new short?[]{1,3}),"line 0 mover chart isolates line 0 movers");
         Check(lm1.Length==1&&lm1[0].Signals.Select(s=>s.DeviceId).Distinct().SequenceEqual(new short?[]{2,3}),"line 1 mover chart isolates line 1 movers");
-        Check(entry.Where(g=>g.ObservedId).Select(g=>g.Name).SequenceEqual(new[]{"入口0","入口2","入口7"}),"numeric ID groups include only observed IDs");
-        var view=DataView.Build(catalog,null,entry.Concat(exit).Concat(lm0).Concat(lm1).SelectMany(g=>g.Signals).Append(SignalDirectory.Resolve("entry0_nStep")!).Append(SignalDirectory.Resolve("mover/3/nCuPos")!));
+        Check(entry.Length==1&&entry[0].Signals.Select(s=>s.DeviceId).Distinct().SequenceEqual(new short?[]{0,2,7})&&exit.Length==1&&exit[0].Signals.Select(s=>s.DeviceId).Distinct().SequenceEqual(new short?[]{0,9})&&station.Length==1&&station[0].Signals.Select(s=>s.DeviceId).Distinct().SequenceEqual(new short?[]{1,5}),"entry, exit and station charts combine only observed IDs");
+        var view=DataView.Build(catalog,null,entry.Concat(exit).Concat(station).Concat(lm0).Concat(lm1).SelectMany(g=>g.Signals).Append(SignalDirectory.Resolve("entry0_nStep")!).Append(SignalDirectory.Resolve("mover/3/nCuPos")!));
         var values=view.Blocks.Single().Values;
         double gap=double.NaN;
         Check(values["entry/2/slot0/nStep"].SequenceEqual(new[]{10d,gap,gap,gap}),"changing entry IDs are masked at sample time");
@@ -748,7 +758,7 @@ static class Smoke {
             return 0;
         }finally{owner.Close();}
     }
-    static int MoverDemo(string path,string groupPng,string trendPng){
+    static int MoverDemo(string path,string groupPng,string trendPng,string? category=null){
         var w=new MainWindow(null);
         try{
             Wait((Task)Method("Load").Invoke(w,[path,null])!);
@@ -763,22 +773,24 @@ static class Smoke {
             }
             ((RadioButton)w.FindName("GroupNav")).IsChecked=true;
             var picker=(ComboBox)w.FindName("InspectionPicker");
-            picker.SelectedItem="线体0-动子数据";
+            string chosen=category??"线体0-动子数据";
+            picker.SelectedItem=chosen;
             Wait((Task)Method("LoadInspection").Invoke(w,null)!);
-            if(((ComboBox)w.FindName("InspectionChartPicker")).Items.Count==0){
-                picker.SelectedItem="线体1-动子数据";
+            if(category is null&&((ComboBox)w.FindName("InspectionChartPicker")).Items.Count==0){
+                chosen="线体1-动子数据";
+                picker.SelectedItem=chosen;
                 Wait((Task)Method("LoadInspection").Invoke(w,null)!);
             }
-            ((ComboBox)w.FindName("InspectionBatchFieldPicker")).SelectedItem="nCuPos";
+            if(SignalDirectory.IsLineMoverCategory(chosen))((ComboBox)w.FindName("InspectionBatchFieldPicker")).SelectedItem="nCuPos";
             Method("RenderInspection").Invoke(w,null);
             Capture(groupPng);
             var gList=(DataGrid)w.FindName("InspectionList");
-            Check(gList.Columns[0].ActualWidth>=105&&gList.Columns.Skip(2).All(c=>c.ActualWidth>=65),$"grouped mover table columns readable ({string.Join(",",gList.Columns.Select(c=>c.ActualWidth.ToString("F0")))})");
+            Check(gList.Columns[0].ActualWidth>=105&&gList.Columns.Skip(2).All(c=>c.ActualWidth>=65),$"grouped device table columns readable ({string.Join(",",gList.Columns.Select(c=>c.ActualWidth.ToString("F0")))})");
             ((RadioButton)w.FindName("TrendNav")).IsChecked=true;
             var dirCat=(ComboBox)w.FindName("CategoryPicker");
-            dirCat.SelectedItem=dirCat.Items.Cast<string>().First(c=>SignalDirectory.IsLineMoverCategory(c));
+            dirCat.SelectedItem=dirCat.Items.Cast<string>().FirstOrDefault(c=>c==chosen)??dirCat.Items.Cast<string>().First(SignalDirectory.HasDeviceIds);
             Capture(trendPng);
-            Console.WriteLine($"PASS: rendered mover demo {groupPng} & {trendPng}");return 0;
+            Console.WriteLine($"PASS: rendered device group demo ({chosen}) {groupPng} & {trendPng}");return 0;
         }finally{w.Close();}
     }
     static int InspectionDemo(string path,string output,int width){
