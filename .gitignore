@@ -4,6 +4,7 @@
 /发布/
 /local_data/
 /release-rebuild/
+/SSHLogDownloader-*/
 
 # Generated Python/.NET files
 __pycache__/

@@ -2,7 +2,7 @@
 
 - `app.py`：Tkinter 界面、可编辑的 SSH 地址和远程目录、可选择的下载上级目录，以及含可选后缀的批次目录。
 - `downloader.py`：SSH 主机密钥验证、目录扫描、多通道下载、进度与取消。
-- `Launcher.cs`：Windows 单 EXE 启动器，释放内置运行时到临时目录，退出清理。
+- `Launcher.cs`：Windows 单 EXE 启动器，优先将内置运行时解压到 Windows 临时目录；无法创建时改用 EXE 同级的临时子目录，退出时清理。
 - `build_runtime.py`：构造内置运行时压缩包。
 - `thirdparty/`：打包的第三方许可和 Paramiko 对应源代码。
 

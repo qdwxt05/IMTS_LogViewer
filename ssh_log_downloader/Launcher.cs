@@ -9,21 +9,35 @@ internal static class Launcher
 {
     private const string Title = "SSH 日志下载器";
 
+    private static string CreateRuntimeDirectory(string parent)
+    {
+        var root = Path.GetFullPath(parent);
+        var path = Path.GetFullPath(Path.Combine(root, "SSHLogDownloader-" + Guid.NewGuid().ToString("N")));
+        if (!String.Equals(Path.GetDirectoryName(path).TrimEnd(Path.DirectorySeparatorChar),
+                           root.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+            throw new InvalidOperationException("无法确定运行目录");
+        Directory.CreateDirectory(path);
+        return path;
+    }
+
+    private static string PrepareRuntimeDirectory(string executableDirectory)
+    {
+        try { return CreateRuntimeDirectory(Path.GetTempPath()); }
+        catch (UnauthorizedAccessException) { }
+        catch (IOException) { }
+        // The portable EXE can use its own writable folder if Windows TEMP is unavailable.
+        return CreateRuntimeDirectory(executableDirectory);
+    }
+
     [STAThread]
     private static int Main()
     {
         var assembly = Assembly.GetExecutingAssembly();
         var executable = Path.GetFullPath(assembly.Location);
-        var tempParent = Path.GetFullPath(Path.GetTempPath());
-        var temp = Path.GetFullPath(Path.Combine(tempParent, "SSHLogDownloader-" + Guid.NewGuid().ToString("N")));
-        if (!String.Equals(Path.GetDirectoryName(temp), tempParent.TrimEnd(Path.DirectorySeparatorChar),
-                           StringComparison.OrdinalIgnoreCase))
-            return 1;
-        bool created = false;
+        string temp = null;
         try
         {
-            Directory.CreateDirectory(temp);
-            created = true;
+            temp = PrepareRuntimeDirectory(Path.GetDirectoryName(executable));
             using (var payload = assembly.GetManifestResourceStream("Runtime.zip"))
             {
                 if (payload == null) throw new InvalidDataException("找不到应用运行文件");
@@ -58,7 +72,7 @@ internal static class Launcher
         {
             try
             {
-                if (created && Directory.Exists(temp) &&
+                if (temp != null && Directory.Exists(temp) &&
                     (File.GetAttributes(temp) & FileAttributes.ReparsePoint) == 0)
                     Directory.Delete(temp, true);
             }

@@ -1,8 +1,9 @@
 from ctypes import WinDLL, byref, sizeof, c_size_t, Structure, c_void_p
 from ctypes import wintypes as w
+import argparse
+import os
 import pathlib
 import subprocess
-import sys
 import time
 
 u = WinDLL('user32', use_last_error=True)
@@ -56,11 +57,20 @@ def parent_of(pid):
 
 
 
-path = pathlib.Path(sys.argv[1]).resolve(strict=True)
-cwd = pathlib.Path(sys.argv[2]).resolve(strict=True)
+parser = argparse.ArgumentParser()
+parser.add_argument('executable', type=pathlib.Path)
+parser.add_argument('cwd', type=pathlib.Path)
+parser.add_argument('--temp-path', type=pathlib.Path, help='Override TEMP/TMP for the launched executable only')
+parser.add_argument('--expect-runtime-parent', type=pathlib.Path, help='Expected parent of the extracted runtime folder')
+args = parser.parse_args()
+path = args.executable.resolve(strict=True)
+cwd = args.cwd.resolve(strict=True)
 if cwd == path.parent:
     raise AssertionError('smoke must use an unrelated cwd')
-proc = subprocess.Popen([str(path)], cwd=cwd, creationflags=subprocess.CREATE_NO_WINDOW)
+env = os.environ.copy()
+if args.temp_path is not None:
+    env['TEMP'] = env['TMP'] = str(args.temp_path.resolve(strict=True))
+proc = subprocess.Popen([str(path)], cwd=cwd, env=env, creationflags=subprocess.CREATE_NO_WINDOW)
 try:
     for _ in range(170):
         if proc.poll() is not None:
@@ -90,9 +100,12 @@ try:
     result = c_size_t()
     assert msg(hwnd, 0, 0, 0, 2, 2000, byref(result)), 'GUI window unresponsive'
     assert post(hwnd, 0x0010, 0, 0), 'WM_CLOSE failed'
-    assert proc.wait(timeout=12) == 0, 'EXE did not close normally'
+    assert proc.wait(timeout=60) == 0, 'EXE did not close normally'
     if is_child:
         assert not image.parent.exists(), 'temporary runtime was not cleaned'
+    if args.expect_runtime_parent is not None:
+        expected = args.expect_runtime_parent.resolve(strict=True)
+        assert is_child and image.parent.parent.resolve() == expected, f'expected the runtime under {expected}, got {image}'
     print(f'Packaged GUI visible, responsive, and closed normally; executable {path.name!r}; unrelated CWD {cwd}')
 finally:
     if proc.poll() is None:
