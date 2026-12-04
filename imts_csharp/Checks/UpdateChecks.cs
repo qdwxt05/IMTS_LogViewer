@@ -17,6 +17,30 @@ static class UpdateChecks {
         }
     }
 
+    sealed class SlowStream(byte[] data, int chunkSize, int delayMs, Action? onFirstChunk = null) : Stream {
+        int pos;
+        bool fired;
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => data.Length;
+        public override long Position { get => pos; set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override int Read(byte[] buffer, int offset, int count) => ReadAsync(buffer.AsMemory(offset, count)).AsTask().GetAwaiter().GetResult();
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default) {
+            if (pos >= data.Length) return 0;
+            await Task.Delay(delayMs, cancellationToken);
+            int n = Math.Min(Math.Min(chunkSize, buffer.Length), data.Length - pos);
+            data.AsMemory(pos, n).CopyTo(buffer);
+            pos += n;
+            if (!fired) { fired = true; onFirstChunk?.Invoke(); }
+            return n;
+        }
+    }
+
     static byte[] BuildZip((string Path, string Text)[] entries) {
         using var ms = new MemoryStream();
         using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true)) {
@@ -157,9 +181,89 @@ static class UpdateChecks {
             string scriptText = File.ReadAllText(scriptPath, Encoding.UTF8);
             Check(scriptText.Contains("IMTS_显示配置.json") && scriptText.Contains("磁驱日志分析"),
                   "apply script protects user configuration and preserves Chinese paths");
+
+            // 9. Low-speed auto-failover: direct trickles below threshold -> auto-switches to gh.dpik.top
+            var noise = new byte[12000];
+            new Random(42).NextBytes(noise);
+            var paddedZip = BuildZip([
+                ("IMTS_LogViewer/IMTS.LogWorkbench.exe", "MZ-exe"),
+                ("IMTS_LogViewer/coreclr.dll", "MZ-coreclr"),
+                ("IMTS_LogViewer/payload.bin", Convert.ToBase64String(noise))
+            ]);
+            Check(paddedZip.Length > 8000, "incompressible test ZIP stays large enough for slow-channel check");
+            var paddedSha = Convert.ToHexString(SHA256.HashData(paddedZip)).ToLowerInvariant();
+            var directPaddedInfo = new UpdateInfo("2.0.8", "2.0.9", true, "CS_V2.0.9", "IMTS_LogViewer.zip",
+                paddedZip.Length, paddedSha, "", UpdateService.AssetLatestUrl, null, "直连 GitHub", UpdateService.ReleasesLatestPageUrl);
+
+            var slowEvents = new List<UpdateDownloadProgress>();
+            var slowSyncProgress = new SyncProgress<UpdateDownloadProgress>(p => slowEvents.Add(p));
+            var slowHandler = new FakeHandler(req => {
+                string u = req.RequestUri!.ToString();
+                if (u == UpdateService.AssetLatestUrl) {
+                    var content = new StreamContent(new SlowStream(paddedZip, 256, 45));
+                    content.Headers.ContentLength = paddedZip.Length;
+                    return new(HttpStatusCode.OK) { Content = content };
+                }
+                if (u.StartsWith("https://gh.dpik.top/", StringComparison.Ordinal))
+                    return new(HttpStatusCode.OK) { Content = new ByteArrayContent(paddedZip) };
+                return new(HttpStatusCode.BadGateway);
+            });
+            using (var slowSvc = new UpdateService(slowHandler, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5),
+                slowWarmup: TimeSpan.FromMilliseconds(120), slowWindow: TimeSpan.FromMilliseconds(120), minBytesPerSecond: 100_000)) {
+                var res = slowSvc.DownloadAsync(directPaddedInfo, tmpDir.FullName, slowSyncProgress).GetAwaiter().GetResult();
+                Check(res.SourceLabel == "gh.dpik.top" && res.Sha256 == paddedSha,
+                      "slow direct channel automatically switches to faster mirror");
+                Check(slowEvents.Any(e => e.Stage == "switching" && (e.Note?.Contains("速度过慢") ?? false)),
+                      "auto-switch reports slow speed note");
+            }
+
+            // 10. Last fallback channel is never aborted for low speed
+            var lastOnlyHandler = new FakeHandler(req => {
+                string u = req.RequestUri!.ToString();
+                if (u.StartsWith("https://edgeone.gh-proxy.com/", StringComparison.Ordinal)) {
+                    var content = new StreamContent(new SlowStream(validZip, 128, 15));
+                    content.Headers.ContentLength = validZip.Length;
+                    return new(HttpStatusCode.OK) { Content = content };
+                }
+                return new(HttpStatusCode.ServiceUnavailable);
+            });
+            var directValidInfo = directPaddedInfo with { Size = validZip.Length, Sha256 = validSha };
+            using (var lastSvc = new UpdateService(lastOnlyHandler, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5),
+                slowWarmup: TimeSpan.FromMilliseconds(40), slowWindow: TimeSpan.FromMilliseconds(40), minBytesPerSecond: 10_000_000)) {
+                var res = lastSvc.DownloadAsync(directValidInfo, tmpDir.FullName).GetAwaiter().GetResult();
+                Check(res.SourceLabel == "edgeone.gh-proxy.com" && res.Sha256 == validSha,
+                      "last fallback channel completes even when slow");
+            }
+
+            // 11. Manual SwitchNext() skips current channel cleanly without cancelling outer token
+            using var control = new UpdateDownloadControl();
+            var manualEvents = new List<UpdateDownloadProgress>();
+            var manualProgress = new SyncProgress<UpdateDownloadProgress>(p => manualEvents.Add(p));
+            var manualHandler = new FakeHandler(req => {
+                string u = req.RequestUri!.ToString();
+                if (u == UpdateService.AssetLatestUrl) {
+                    var content = new StreamContent(new SlowStream(paddedZip, 256, 80, onFirstChunk: () => control.SwitchNext()));
+                    content.Headers.ContentLength = paddedZip.Length;
+                    return new(HttpStatusCode.OK) { Content = content };
+                }
+                if (u.StartsWith("https://gh.dpik.top/", StringComparison.Ordinal))
+                    return new(HttpStatusCode.OK) { Content = new ByteArrayContent(paddedZip) };
+                return new(HttpStatusCode.BadGateway);
+            });
+            using (var manualSvc = new UpdateService(manualHandler, TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5))) {
+                var res = manualSvc.DownloadAsync(directPaddedInfo, tmpDir.FullName, manualProgress, default, control).GetAwaiter().GetResult();
+                Check(res.SourceLabel == "gh.dpik.top" && res.Sha256 == paddedSha,
+                      "manual SwitchNext moves cleanly to next mirror");
+                Check(manualEvents.Any(e => e.Stage == "switching" && (e.Note?.Contains("手动跳过") ?? false)),
+                      "manual switch emits clear switch notification");
+            }
         } finally {
             tmpDir.Delete(true);
         }
-        Console.WriteLine("PASS: update version compare, direct & 4-mirror fallback, SHA-256 tamper failover, safe extract and UTF-8 BOM apply script");
+        Console.WriteLine("PASS: update version compare, direct & 4-mirror fallback, SHA-256 tamper failover, slow-speed & manual switchover, safe extract and UTF-8 BOM apply script");
+    }
+
+    sealed class SyncProgress<T>(Action<T> onReport) : IProgress<T> {
+        public void Report(T value) => onReport(value);
     }
 }

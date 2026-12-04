@@ -4,7 +4,7 @@
 
 ## 开始使用
 
-1. 完整解压 Windows x64 多文件包 `IMTS_LogViewer.zip`，双击 `IMTS.LogWorkbench.exe`。不要只复制 EXE；无需单独安装 .NET 或 Python。软件启动后后台静默检查 GitHub 最新 Release（直连受阻时自动按序切换 `gh.dpik.top`、`gh-proxy.com`、`hk.gh-proxy.com`、`edgeone.gh-proxy.com` 加速站并校验 SHA-256），也可随时点击工具栏「检查更新」一键下载覆盖重启。
+1. 完整解压 Windows x64 多文件包 `IMTS_LogViewer.zip`，双击 `IMTS.LogWorkbench.exe`。不要只复制 EXE；无需单独安装 .NET 或 Python。软件启动后后台静默检查 GitHub 最新 Release（直连受阻或下载持续低速 `< 150 KB/s` 时自动按序切换 `gh.dpik.top`、`gh-proxy.com`、`hk.gh-proxy.com`、`edgeone.gh-proxy.com` 加速站并校验 SHA-256；下载中也可随时点击「切换下一线路」手动换源），一键覆盖重启保留本机配置。
 2. 打开或拖入单个控制器的日志目录，或打开单个 `rec_编号.txt` / `log_编号.txt`。只读取日志，不连接 PLC。数据源可选全部连续段、某个连续段、单卷或单独快照；按 `nSeq` 和 PLC 时间判断是否连续，跨断档不连线。
 3. 「趋势与快照」是手动分图：先选目标图。双击变量添加单条，或 Ctrl / Shift 多选后点「添加所选」。「添加筛选结果」包括滚动区域外的匹配项；「添加整类」忽略搜索，选「全部分类」时不可用。同图不重复添加。
    - 两页均显示原始变量名。固定槽用完整字段标识，如 `line0_pdo00`；按线体归类的动子归入「线体0-动子数据」「线体1-动子数据」并按动子号折叠显示（如「线体0 · 动子3 · nCuPos」），点击「添加全线动子」可一次性将当前线体全部动子加入目标分图；按 ID 跟踪的入口／出口／工位使用原始成员名，如 `nStep`。

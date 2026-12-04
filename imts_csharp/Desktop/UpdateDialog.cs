@@ -16,6 +16,7 @@ internal sealed class UpdateDialog : Window {
     readonly StackPanel cardBody = new();
     readonly DockPanel actionBar = new();
     CancellationTokenSource? opCts;
+    UpdateDownloadControl? downloadControl;
     UpdateInfo? currentInfo;
 
     public UpdateDialog(
@@ -83,6 +84,8 @@ internal sealed class UpdateDialog : Window {
         try { opCts?.Cancel(); } catch (ObjectDisposedException) { }
         opCts?.Dispose();
         opCts = null;
+        downloadControl?.Dispose();
+        downloadControl = null;
     }
 
     CancellationToken BeginOperation() {
@@ -282,39 +285,15 @@ internal sealed class UpdateDialog : Window {
         }
 
         var token = BeginOperation();
-        var (titleText, pctText, bar, detailText) = ShowDownloadUi(info.AssetName);
-        var progress = new Progress<UpdateDownloadProgress>(p => {
-            if (p.Stage == "verifying") {
-                titleText.Text = "正在校验 SHA-256 与压缩包完整性…";
-                pctText.Text = "100%";
-                bar.IsIndeterminate = true;
-                detailText.Text = $"线路：{p.SourceLabel}  ·  {FormatSize(p.ReceivedBytes)}";
-            } else if (p.Stage == "connecting") {
-                titleText.Text = $"正在连接 {p.SourceLabel}…";
-                pctText.Text = "";
-                bar.IsIndeterminate = true;
-                detailText.Text = $"目标文件：{info.AssetName}";
-            } else {
-                titleText.Text = $"正在下载 {info.AssetName}…";
-                if (p.TotalBytes is > 0) {
-                    double pct = Math.Clamp(p.ReceivedBytes * 100.0 / p.TotalBytes.Value, 0, 100);
-                    bar.IsIndeterminate = false;
-                    bar.Maximum = 100;
-                    bar.Value = pct;
-                    pctText.Text = $"{pct:F0}%";
-                    detailText.Text = $"线路：{p.SourceLabel}  ·  {FormatSize(p.ReceivedBytes)} / {FormatSize(p.TotalBytes.Value)}  ·  {FormatSize((long)p.BytesPerSecond)}/s";
-                } else {
-                    bar.IsIndeterminate = true;
-                    pctText.Text = "";
-                    detailText.Text = $"线路：{p.SourceLabel}  ·  已下载 {FormatSize(p.ReceivedBytes)}  ·  {FormatSize((long)p.BytesPerSecond)}/s";
-                }
-            }
-        });
+        var control = new UpdateDownloadControl();
+        downloadControl = control;
+        var ui = ShowDownloadUi(info.AssetName, () => control.SwitchNext());
+        var progress = new Progress<UpdateDownloadProgress>(p => ApplyDownloadProgress(ui, info.AssetName, p));
 
         string workRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IMTS_LogViewer", "updates");
         try {
             using var service = serviceFactory();
-            var result = await service.DownloadAsync(info, workRoot, progress, token);
+            var result = await service.DownloadAsync(info, workRoot, progress, token, control);
             if (token.IsCancellationRequested) return;
 
             if (!applyAndRestart) {
@@ -324,9 +303,11 @@ internal sealed class UpdateDialog : Window {
                 return;
             }
 
-            titleText.Text = "正在解压新版并准备重启…";
-            bar.IsIndeterminate = true;
-            detailText.Text = "校验通过，保留本机 IMTS_显示配置.json，即将自动重启程序。";
+            ui.Title.Text = "正在解压新版并准备重启…";
+            ui.SwitchButton.IsEnabled = false;
+            ui.Bar.IsIndeterminate = true;
+            ui.Detail.Text = "校验通过，保留本机 IMTS_显示配置.json，即将自动重启程序。";
+            ui.Note.Visibility = Visibility.Collapsed;
             string stageDir = Path.Combine(workRoot, $"stage-{Guid.NewGuid():N}");
             string scriptPath = Path.Combine(workRoot, $"apply-{Guid.NewGuid():N}.ps1");
             await Task.Run(() => {
@@ -351,7 +332,55 @@ internal sealed class UpdateDialog : Window {
         }
     }
 
-    (TextBlock Title, TextBlock Pct, ProgressBar Bar, TextBlock Detail) ShowDownloadUi(string assetName) {
+    sealed record DownloadUiRefs(TextBlock Title, TextBlock Pct, ProgressBar Bar, TextBlock Detail, TextBlock Note, Button SwitchButton);
+
+    internal void PreviewDownloading(string assetName, UpdateDownloadProgress sample) {
+        var ui = ShowDownloadUi(assetName, () => { });
+        ApplyDownloadProgress(ui, assetName, sample);
+    }
+
+    static void ApplyDownloadProgress(DownloadUiRefs ui, string assetName, UpdateDownloadProgress p) {
+        bool hasNext = p.ChannelIndex < p.ChannelCount;
+        ui.SwitchButton.IsEnabled = hasNext && p.Stage is "connecting" or "downloading";
+        ui.SwitchButton.ToolTip = hasNext
+            ? $"当前第 {p.ChannelIndex}/{p.ChannelCount} 路，点击立即切换下一加速站"
+            : "当前已是最后一条备用线路";
+        ui.Note.Text = p.Note ?? "";
+        ui.Note.Visibility = string.IsNullOrWhiteSpace(p.Note) ? Visibility.Collapsed : Visibility.Visible;
+
+        if (p.Stage == "verifying") {
+            ui.Title.Text = "正在校验 SHA-256 与压缩包完整性…";
+            ui.Pct.Text = "100%";
+            ui.Bar.IsIndeterminate = true;
+            ui.Detail.Text = $"线路 {p.ChannelIndex}/{p.ChannelCount}：{p.SourceLabel}  ·  {FormatSize(p.ReceivedBytes)}";
+        } else if (p.Stage == "switching") {
+            ui.Title.Text = "正在切换下一加速线路…";
+            ui.Pct.Text = "";
+            ui.Bar.IsIndeterminate = true;
+            ui.Detail.Text = $"准备从 {p.SourceLabel} 切换到下一线路…";
+        } else if (p.Stage == "connecting") {
+            ui.Title.Text = $"正在连接 {p.SourceLabel}…";
+            ui.Pct.Text = "";
+            ui.Bar.IsIndeterminate = true;
+            ui.Detail.Text = $"线路 {p.ChannelIndex}/{p.ChannelCount}  ·  目标文件：{assetName}";
+        } else {
+            ui.Title.Text = $"正在下载 {assetName}…";
+            if (p.TotalBytes is > 0) {
+                double pct = Math.Clamp(p.ReceivedBytes * 100.0 / p.TotalBytes.Value, 0, 100);
+                ui.Bar.IsIndeterminate = false;
+                ui.Bar.Maximum = 100;
+                ui.Bar.Value = pct;
+                ui.Pct.Text = $"{pct:F0}%";
+                ui.Detail.Text = $"线路 {p.ChannelIndex}/{p.ChannelCount}：{p.SourceLabel}  ·  {FormatSize(p.ReceivedBytes)} / {FormatSize(p.TotalBytes.Value)}  ·  {FormatSize((long)p.BytesPerSecond)}/s";
+            } else {
+                ui.Bar.IsIndeterminate = true;
+                ui.Pct.Text = "";
+                ui.Detail.Text = $"线路 {p.ChannelIndex}/{p.ChannelCount}：{p.SourceLabel}  ·  已下载 {FormatSize(p.ReceivedBytes)}  ·  {FormatSize((long)p.BytesPerSecond)}/s";
+            }
+        }
+    }
+
+    DownloadUiRefs ShowDownloadUi(string assetName, Action onSwitchNext) {
         cardBody.Children.Clear();
         actionBar.Children.Clear();
         var top = new DockPanel { Margin = new(0, 0, 0, 8) };
@@ -383,10 +412,28 @@ internal sealed class UpdateDialog : Window {
         };
         cardBody.Children.Add(detail);
 
+        var note = new TextBlock {
+            FontSize = 11.5, Foreground = (Brush)FindResource("AccentText"),
+            TextWrapping = TextWrapping.Wrap, Margin = new(0, 5, 0, 0),
+            Visibility = Visibility.Collapsed
+        };
+        cardBody.Children.Add(note);
+
+        var switchBtn = new Button {
+            Content = "切换下一线路",
+            Padding = new(11, 5, 11, 5),
+            FontSize = 12.5,
+            Margin = new(0),
+            Style = (Style)FindResource("SoftButton"),
+            ToolTip = "当前下载较慢时立即切换到下一加速站"
+        };
+        switchBtn.Click += (_, _) => onSwitchNext();
+        actionBar.Children.Add(switchBtn.Dock(Dock.Left));
+
         var cancel = MakeButton("取消下载", false);
         cancel.Click += (_, _) => CancelOperation();
         actionBar.Children.Add(cancel.Dock(Dock.Right));
-        return (title, pct, bar, detail);
+        return new(title, pct, bar, detail, note, switchBtn);
     }
 
     void ShowDownloadOnlyComplete(string path, UpdateDownloadResult result) {

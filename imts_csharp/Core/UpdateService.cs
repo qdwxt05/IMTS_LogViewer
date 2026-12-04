@@ -9,7 +9,49 @@ using System.Text.Json;
 namespace Imts;
 
 public sealed record UpdateProbeStatus(int Step, int Total, string SourceLabel, string Detail);
-public sealed record UpdateDownloadProgress(long ReceivedBytes, long? TotalBytes, double BytesPerSecond, string SourceLabel, string Stage);
+public sealed record UpdateDownloadProgress(
+    long ReceivedBytes,
+    long? TotalBytes,
+    double BytesPerSecond,
+    string SourceLabel,
+    string Stage,
+    int ChannelIndex = 1,
+    int ChannelCount = 1,
+    string? Note = null);
+
+public sealed class UpdateDownloadControl : IDisposable {
+    readonly object gate = new();
+    CancellationTokenSource? channelCts;
+    bool switchedManually;
+
+    internal CancellationToken BeginChannel(CancellationToken outer) {
+        lock (gate) {
+            channelCts?.Dispose();
+            switchedManually = false;
+            channelCts = CancellationTokenSource.CreateLinkedTokenSource(outer);
+            return channelCts.Token;
+        }
+    }
+
+    internal bool WasSwitchedManually {
+        get { lock (gate) return switchedManually; }
+    }
+
+    public void SwitchNext() {
+        lock (gate) {
+            if (channelCts is null || channelCts.IsCancellationRequested) return;
+            switchedManually = true;
+            try { channelCts.Cancel(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    public void Dispose() {
+        lock (gate) {
+            channelCts?.Dispose();
+            channelCts = null;
+        }
+    }
+}
 public sealed record UpdateInfo(
     string CurrentVersion,
     string LatestVersion,
@@ -46,10 +88,22 @@ public sealed class UpdateService : IDisposable {
     readonly bool ownsClient;
     readonly TimeSpan probeTimeout;
     readonly TimeSpan readIdleTimeout;
+    readonly TimeSpan slowWarmup;
+    readonly TimeSpan slowWindow;
+    readonly double minBytesPerSecond;
 
-    public UpdateService(HttpMessageHandler? handler = null, TimeSpan? probeTimeout = null, TimeSpan? readIdleTimeout = null) {
+    public UpdateService(
+        HttpMessageHandler? handler = null,
+        TimeSpan? probeTimeout = null,
+        TimeSpan? readIdleTimeout = null,
+        TimeSpan? slowWarmup = null,
+        TimeSpan? slowWindow = null,
+        double minBytesPerSecond = 150 * 1024) {
         this.probeTimeout = probeTimeout ?? TimeSpan.FromSeconds(8);
         this.readIdleTimeout = readIdleTimeout ?? TimeSpan.FromSeconds(25);
+        this.slowWarmup = slowWarmup ?? TimeSpan.FromSeconds(6);
+        this.slowWindow = slowWindow ?? TimeSpan.FromSeconds(5);
+        this.minBytesPerSecond = minBytesPerSecond;
         http = handler is null ? new HttpClient() : new HttpClient(handler, disposeHandler: false);
         http.Timeout = Timeout.InfiniteTimeSpan;
         http.DefaultRequestHeaders.UserAgent.Clear();
@@ -279,24 +333,32 @@ public sealed class UpdateService : IDisposable {
         return list.ToArray();
     }
 
+    sealed class SlowChannelException(string message) : Exception(message);
+
     public async Task<UpdateDownloadResult> DownloadAsync(
         UpdateInfo info,
         string destinationDirectory,
         IProgress<UpdateDownloadProgress>? progress = null,
-        CancellationToken token = default) {
+        CancellationToken token = default,
+        UpdateDownloadControl? control = null) {
         Directory.CreateDirectory(destinationDirectory);
         var channels = OrderedDownloadChannels(info.PreferredMirror);
         var errors = new List<string>();
         string finalPath = Path.Combine(destinationDirectory, info.AssetName);
+        string? switchNote = null;
 
-        foreach (string? mirror in channels) {
+        for (int idx = 0; idx < channels.Length; idx++) {
             token.ThrowIfCancellationRequested();
+            string? mirror = channels[idx];
             string label = SourceLabel(mirror);
+            int channelNum = idx + 1;
+            bool hasMore = idx + 1 < channels.Length;
             string url = BuildUrl(mirror, info.DownloadUrl);
             string partPath = Path.Combine(destinationDirectory, $".{Guid.NewGuid():N}.part");
+            CancellationToken channelToken = control?.BeginChannel(token) ?? token;
             try {
-                progress?.Report(new(0, info.Size, 0, label, "connecting"));
-                using var headCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                progress?.Report(new(0, info.Size, 0, label, "connecting", channelNum, channels.Length, switchNote));
+                using var headCts = CancellationTokenSource.CreateLinkedTokenSource(channelToken);
                 headCts.CancelAfter(probeTimeout);
                 using var req = new HttpRequestMessage(HttpMethod.Get, url);
                 using var resp = await http.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, headCts.Token).ConfigureAwait(false);
@@ -306,28 +368,53 @@ public sealed class UpdateService : IDisposable {
                 long received = 0;
                 var watch = Stopwatch.StartNew();
                 long lastReportMs = -200;
+                double lastSampleSec = -1;
+                double sampleInterval = Math.Min(0.25, Math.Max(0.02, slowWindow.TotalSeconds / 6.0));
+                var windowSamples = new Queue<(double Sec, long Bytes)>();
+                windowSamples.Enqueue((0, 0));
                 using var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
                 await using (var remote = await resp.Content.ReadAsStreamAsync(headCts.Token).ConfigureAwait(false))
                 await using (var local = new FileStream(partPath, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true)) {
                     byte[] buffer = new byte[81920];
                     while (true) {
-                        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        using var readCts = CancellationTokenSource.CreateLinkedTokenSource(channelToken);
                         readCts.CancelAfter(readIdleTimeout);
                         int read = await remote.ReadAsync(buffer.AsMemory(), readCts.Token).ConfigureAwait(false);
                         if (read == 0) break;
-                        await local.WriteAsync(buffer.AsMemory(0, read), token).ConfigureAwait(false);
+                        await local.WriteAsync(buffer.AsMemory(0, read), channelToken).ConfigureAwait(false);
                         hasher.AppendData(buffer, 0, read);
                         received += read;
+
+                        double elapsedSec = watch.Elapsed.TotalSeconds;
+                        if (elapsedSec - lastSampleSec >= sampleInterval) {
+                            windowSamples.Enqueue((elapsedSec, received));
+                            lastSampleSec = elapsedSec;
+                            double cutoff = elapsedSec - slowWindow.TotalSeconds;
+                            while (windowSamples.Count > 2 && windowSamples.Peek().Sec < cutoff)
+                                windowSamples.Dequeue();
+                        }
+
+                        var oldest = windowSamples.Peek();
+                        double spanSec = elapsedSec - oldest.Sec;
+                        double recentSpeed = spanSec > 0.05 ? (received - oldest.Bytes) / spanSec : (elapsedSec > 0.05 ? received / elapsedSec : 0);
+
+                        if (hasMore && minBytesPerSecond > 0 &&
+                            watch.Elapsed >= slowWarmup &&
+                            spanSec >= slowWindow.TotalSeconds * 0.75 &&
+                            !(total.HasValue && total.Value > 0 && received >= total.Value * 0.85) &&
+                            recentSpeed < minBytesPerSecond) {
+                            throw new SlowChannelException($"{label} 速度过慢（{recentSpeed / 1024.0:F0} KB/s），已自动切换下一线路");
+                        }
+
                         long nowMs = watch.ElapsedMilliseconds;
                         if (nowMs - lastReportMs >= 120 || (total.HasValue && received >= total.Value)) {
-                            double speed = watch.Elapsed.TotalSeconds > 0.05 ? received / watch.Elapsed.TotalSeconds : 0;
-                            progress?.Report(new(received, total, speed, label, "downloading"));
+                            progress?.Report(new(received, total, recentSpeed, label, "downloading", channelNum, channels.Length, switchNote));
                             lastReportMs = nowMs;
                         }
                     }
                 }
 
-                progress?.Report(new(received, total ?? received, 0, label, "verifying"));
+                progress?.Report(new(received, total ?? received, 0, label, "verifying", channelNum, channels.Length, null));
                 string actualSha = Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
                 if (!string.IsNullOrWhiteSpace(info.Sha256) &&
                     !string.Equals(actualSha, NormalizeSha256(info.Sha256), StringComparison.OrdinalIgnoreCase)) {
@@ -340,9 +427,21 @@ public sealed class UpdateService : IDisposable {
             } catch (OperationCanceledException) when (token.IsCancellationRequested) {
                 TryDeleteFile(partPath);
                 throw;
+            } catch (OperationCanceledException) when (control?.WasSwitchedManually == true) {
+                TryDeleteFile(partPath);
+                switchNote = hasMore ? $"已手动跳过 {label}，切换下一线路" : null;
+                errors.Add($"{label}: 用户手动切换线路");
+                if (hasMore) progress?.Report(new(0, info.Size, 0, label, "switching", channelNum, channels.Length, switchNote));
+            } catch (SlowChannelException ex) {
+                TryDeleteFile(partPath);
+                switchNote = ex.Message;
+                errors.Add($"{label}: {ex.Message}");
+                if (hasMore) progress?.Report(new(0, info.Size, 0, label, "switching", channelNum, channels.Length, switchNote));
             } catch (Exception ex) {
                 TryDeleteFile(partPath);
+                switchNote = hasMore ? $"{label} 异常，自动切换下一线路" : null;
                 errors.Add($"{label}: {ex.Message}");
+                if (hasMore) progress?.Report(new(0, info.Size, 0, label, "switching", channelNum, channels.Length, switchNote));
             }
         }
         throw new InvalidOperationException("所有下载线路均失败或校验未通过：\n" + string.Join("\n", errors));

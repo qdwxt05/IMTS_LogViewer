@@ -184,7 +184,7 @@ static class Smoke {
         if(args[0]=="--inspection-perf"){try{return InspectionPerf(args[1]);}finally{app.Shutdown();}}
         if(args[0]=="--inspection-demo"){try{return InspectionDemo(args[1],args[2],args.Length>3?int.Parse(args[3]):1340);}finally{app.Shutdown();}}
         if(args[0]=="--mover-demo"){try{return MoverDemo(args[1],args[2],args[3]);}finally{app.Shutdown();}}
-        if(args[0]=="--update-demo"){try{return UpdateDemo(args[1]);}finally{app.Shutdown();}}
+        if(args[0]=="--update-demo"){try{return UpdateDemo(args[1],args.Length>2?args[2]:null);}finally{app.Shutdown();}}
         if(args[0]=="--perf"){try{return Perf(args[1]);}finally{app.Shutdown();}}
         if(args[0]=="--instant-range"){try{return InstantRange();}finally{app.Shutdown();}}
         if(args[0]=="--monitor-drag"){try{return MonitorDragCheck();}finally{app.Shutdown();}}
@@ -710,23 +710,32 @@ static class Smoke {
             Console.WriteLine($"Reused decoded view: {ReferenceEquals(first,again)}");return 0;
         }finally{w.Close();}
     }
-    static int UpdateDemo(string outputPng){
+    static int UpdateDemo(string outputPng,string? downloadPng=null){
         var owner=new MainWindow(null);
         try{
             var dlgType=typeof(MainWindow).Assembly.GetType("Imts.Desktop.UpdateDialog")!;
             var info=new UpdateInfo("2.0.8","2.0.9",true,"CS_V2.0.9","IMTS_LogViewer.zip",70_120_000,new string('a',64),
-                "## V2.0.9（2026-12-05）｜更新示例\n\n- 支持从 GitHub Latest Release 检查更新。\n- 直连不可用时自动按序切换 4 个加速站并强制校验 SHA-256。\n- 下载完成后一键覆盖重启并保留 IMTS_显示配置.json。",
+                "## V2.0.9（2026-12-05）｜更新示例\n\n- 支持从 GitHub Latest Release 检查更新。\n- 直连不可用或持续低速时自动切换 4 个加速站，也可手动一键切线。\n- 下载完成后强制校验 SHA-256，一键覆盖重启并保留 IMTS_显示配置.json。",
                 "https://github.com/qdwxt05/IMTS_LogViewer/releases/download/CS_V2.0.9/IMTS_LogViewer.zip","https://gh.dpik.top","gh.dpik.top","https://github.com/qdwxt05/IMTS_LogViewer/releases/tag/CS_V2.0.9");
+            void RenderDialog(Window dlg,string outPath){
+                var root=(FrameworkElement)dlg.Content;
+                root.Measure(new Size(492,600));
+                int h=(int)Math.Ceiling(root.DesiredSize.Height);
+                root.Arrange(new Rect(0,0,492,h));root.UpdateLayout();
+                var bmp=new RenderTargetBitmap(492,h,96,96,PixelFormats.Pbgra32);bmp.Render(root);
+                var bg=new DrawingVisual();using(var dc=bg.RenderOpen()){var b=new Rect(0,0,492,h);dc.DrawRectangle(dlg.Background,null,b);dc.DrawImage(bmp,b);}
+                var flat=new RenderTargetBitmap(492,h,96,96,PixelFormats.Pbgra32);flat.Render(bg);
+                var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(flat));using var f=File.Create(outPath);enc.Save(f);
+                Console.WriteLine($"PASS: rendered update dialog {outPath} ({492}x{h})");
+            }
             var dlg=(Window)Activator.CreateInstance(dlgType,owner,"2.0.8",info,null,null,null)!;
-            var root=(FrameworkElement)dlg.Content;
-            root.Measure(new Size(492,600));
-            int h=(int)Math.Ceiling(root.DesiredSize.Height);
-            root.Arrange(new Rect(0,0,492,h));root.UpdateLayout();
-            var bmp=new RenderTargetBitmap(492,h,96,96,PixelFormats.Pbgra32);bmp.Render(root);
-            var bg=new DrawingVisual();using(var dc=bg.RenderOpen()){var b=new Rect(0,0,492,h);dc.DrawRectangle(dlg.Background,null,b);dc.DrawImage(bmp,b);}
-            var flat=new RenderTargetBitmap(492,h,96,96,PixelFormats.Pbgra32);flat.Render(bg);
-            var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(flat));using var f=File.Create(outputPng);enc.Save(f);
-            Console.WriteLine($"PASS: rendered update dialog {outputPng} ({492}x{h})");return 0;
+            RenderDialog(dlg,outputPng);
+            if(!string.IsNullOrWhiteSpace(downloadPng)){
+                var preview=dlgType.GetMethod("PreviewDownloading",BindingFlags.Instance|BindingFlags.NonPublic)!;
+                preview.Invoke(dlg,["IMTS_LogViewer.zip",new UpdateDownloadProgress(38_500_000,70_120_000,6_800_000,"gh.dpik.top","downloading",2,5,"直连 GitHub 速度过慢（38 KB/s），已自动切换下一线路")]);
+                RenderDialog(dlg,downloadPng);
+            }
+            return 0;
         }finally{owner.Close();}
     }
     static int MoverDemo(string path,string groupPng,string trendPng){
