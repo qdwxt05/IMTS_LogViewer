@@ -59,7 +59,7 @@ Copy-Item imts_csharp/Desktop/Start-Safe.cmd, imts_csharp/Desktop/IMTS_HostDiag.
 
 本机发布前在 `更新日志.md` 顶部追加版本记录。运行 `tools/Publish-CSharpLocal.ps1` 同时生成两个产物：
 
-- `local_data/releases/CSharp/Vx.y.z/`：直接运行其中的 `IMTS.LogWorkbench.exe`，不需要另装 .NET。
-- `local_data/releases/CSharp/release/IMTS_LogViewer.zip`（附 `latest-cs.json`）：ZIP 顶层目录为 `IMTS_LogViewer/`，不带版本号。
+- `local_data/releases/CSharp/Vx.y.z/`：直接运行其中的 `IMTS.LogWorkbench.exe`，同目录附带 `更新日志.md`，不需要另装 .NET。
+- `local_data/releases/CSharp/release/IMTS_LogViewer.zip`（附 `latest-cs.json`）：ZIP 顶层目录为 `IMTS_LogViewer/`，不带版本号，并在与 `IMTS.LogWorkbench.exe` 同路径下强制附带非空 `更新日志.md`。
 
 脚本不覆盖历史版本。发布后运行检查并更新 `local_data/releases/` 下的本机发布索引。

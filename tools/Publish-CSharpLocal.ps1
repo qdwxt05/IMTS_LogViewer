@@ -24,9 +24,10 @@ try {
     & $Dotnet publish $project -c Release -r win-x64 --self-contained true -p:RuntimeFrameworkVersion=8.0.34 -p:PublishSingleFile=false -p:DebugType=none -p:DebugSymbols=false -o $payload
     if($LASTEXITCODE){throw "dotnet publish failed ($LASTEXITCODE)."}
     foreach($script in 'Start-Safe.cmd','IMTS_HostDiag.cmd'){Copy-Item -LiteralPath (Join-Path $desktop $script) -Destination $payload}
-    foreach($file in 'IMTS.LogWorkbench.exe','coreclr.dll','PresentationFramework.dll'){
+    foreach($file in 'IMTS.LogWorkbench.exe','更新日志.md','coreclr.dll','PresentationFramework.dll'){
         if(!(Test-Path -LiteralPath (Join-Path $payload $file) -PathType Leaf)){throw "Missing publication file: $file"}
     }
+    if((Get-Item -LiteralPath (Join-Path $payload '更新日志.md')).Length -le 0){throw 'Bundled changelog 更新日志.md is empty.'}
     Add-Type -AssemblyName System.IO.Compression,System.IO.Compression.FileSystem
     $outZip=[IO.Compression.ZipFile]::Open($stageZip,[IO.Compression.ZipArchiveMode]::Create)
     try {
@@ -37,7 +38,11 @@ try {
         }
     } finally {$outZip.Dispose()}
     $archive=[IO.Compression.ZipFile]::OpenRead($stageZip)
-    try {if(!$archive.GetEntry("$base/IMTS.LogWorkbench.exe")){throw 'Invalid ZIP root.'}}finally{$archive.Dispose()}
+    try {
+        if(!$archive.GetEntry("$base/IMTS.LogWorkbench.exe")){throw 'Invalid ZIP root.'}
+        $changelogEntry=$archive.GetEntry("$base/更新日志.md")
+        if(!$changelogEntry -or $changelogEntry.Length -le 0){throw "Invalid ZIP: missing non-empty $base/更新日志.md alongside IMTS.LogWorkbench.exe."}
+    }finally{$archive.Dispose()}
     $hash=(Get-FileHash -LiteralPath $stageZip -Algorithm SHA256).Hash.ToLowerInvariant()
     $zipSize=(Get-Item -LiteralPath $stageZip).Length
     [IO.Directory]::Move($payload,$versionDir)

@@ -16,8 +16,8 @@
 ## 2. GitHub Actions 自动发布
 
 1. **判断是否升版。** 运行发布规则测试，对比推送前后的版本号。只有版本号提高才自动发 Release；只改文档或发布规则不会发新版。手动运行工作流仅构建和核验，不发布。
-2. **构建发布包。** Windows runner 构建并检查分析器 ZIP；Python 版及历史 C# `< V2.1.0` 从独立下载器 Release 取出 `SSHLogDownloader-win-x64.exe` 并校验 SHA-256，C# `>= V2.1.0` 已内置「SSH 下载」页签，不再附带独立下载器。
-3. **生成 Release 正文。** 以同一版本线上一个 GitHub 正式 Release 为起点，取它之后到本版为止的所有版本章节，按版本倒序列出。不比较另一版本线，不计草稿、预发布或归档，不单独上传 `CHANGELOG.md`。
+2. **构建发布包。** Windows runner 构建并检查分析器 ZIP，强校验压缩包内主 `.exe` 同级目录已附带非空 `更新日志.md`（C# 为 `IMTS_LogViewer/更新日志.md`，Python 为 ZIP 根目录与便携 `.exe` 同级的 `更新日志.md`）；Python 版及历史 C# `< V2.1.0` 从独立下载器 Release 取出 `SSHLogDownloader-win-x64.exe` 并校验 SHA-256，C# `>= V2.1.0` 已内置「SSH 下载」页签，不再附带独立下载器。
+3. **生成 Release 正文。** 以同一版本线上一个 GitHub 正式 Release 为起点，取它之后到本版为止的所有版本章节，按版本倒序列出。不比较另一版本线，不计草稿、预发布或归档，不在 Release 顶层单独上传 `CHANGELOG.md`（更新日志已随包放在 ZIP 内与主 `.exe` 同路径）。
 4. **先建草稿，校验后发布。** 草稿绑定本次提交，上传分析器 ZIP（C# 版自 `V2.0.8` 起固定命名 `IMTS_LogViewer.zip`，并附 `latest-cs.json` 供客户端检查更新与加速站校验 SHA-256；自 `V2.1.0` 起 C# 版不再附带独立 SSH 下载器，Python 版仍附 `SSHLogDownloader-win-x64.exe`）。确认全部附件的文件名、大小和 SHA-256 匹配后，才转为正式 Release。C# 标记为 **Latest**，Python 不标记为 Latest。支持公开仓库发布；已正式发布的同标签版本不会被自动覆盖。
 
 工作流入口：`.github/workflows/imts-release.yml`；版本判断、构建编排和发布逻辑：`.github/scripts/release_version.py`。
