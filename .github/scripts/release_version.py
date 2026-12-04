@@ -18,6 +18,7 @@ BRANCHES = {
     'main/python': ('Py', 'src/release_tools/build_windows.py'),
 }
 CHANGELOG_SOURCES = {'CS': Path('imts_csharp/更新日志.md'), 'Py': Path('src/release_tools/更新日志.md')}
+BUNDLED_CHANGELOG_NAME = '更新日志.md'
 VERSION = re.compile(r'(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)')
 SHA = re.compile(r'[0-9a-f]{40}')
 SSH_TAG = 'ssh-log-downloader'
@@ -112,6 +113,27 @@ def python_checks():
                     '-p', 'test_parity_release.py', '-q'), cwd=ROOT, check=True, env=env)
 
 
+def verify_analyzer_zip(zip_path, prefix):
+    if prefix not in EDITION_LABEL:
+        raise ValueError('Invalid edition prefix')
+    with ZipFile(zip_path) as archive:
+        if archive.testzip() is not None:
+            raise ValueError('Analyzer ZIP failed its integrity check')
+        infos = {info.filename: info for info in archive.infolist() if not info.is_dir()}
+        if prefix == 'CS':
+            exe_entries = [name for name in infos
+                           if name == 'IMTS.LogWorkbench.exe' or name.endswith('/IMTS.LogWorkbench.exe')]
+        else:
+            exe_entries = [name for name in infos if name.lower().endswith('.exe') and '/' not in name]
+        if len(exe_entries) != 1:
+            raise ValueError(f'Analyzer ZIP must contain one main EXE, found {exe_entries}')
+        exe_dir = exe_entries[0].rpartition('/')[0]
+        changelog_entry = f'{exe_dir}/{BUNDLED_CHANGELOG_NAME}' if exe_dir else BUNDLED_CHANGELOG_NAME
+        info = infos.get(changelog_entry)
+        if info is None or info.file_size <= 0:
+            raise ValueError(f'Analyzer ZIP must bundle non-empty {changelog_entry} alongside {exe_entries[0]}')
+
+
 def build(prefix, version, out):
     name = analyzer_name(prefix, version)
     out.mkdir(parents=True, exist_ok=False)
@@ -125,22 +147,28 @@ def build(prefix, version, out):
             '-p:PublishSingleFile=false', '-p:DebugType=none', '-p:DebugSymbols=false', '-o', str(dest))
         for filename in ('Start-Safe.cmd', 'IMTS_HostDiag.cmd'):
             shutil.copy2(desk / filename, dest / filename)
-        for filename in ('IMTS.LogWorkbench.exe', '更新日志.md', 'coreclr.dll'):
+        for filename in ('IMTS.LogWorkbench.exe', BUNDLED_CHANGELOG_NAME, 'coreclr.dll'):
             if not (dest / filename).is_file():
                 raise ValueError(f'Incomplete C# package: missing {filename}')
         files = sorted(f for f in dest.rglob('*') if f.is_file())
     else:
         python_checks()
         run(sys.executable, '-B', 'src/release_tools/build_windows.py', '--version', version, '--out', str(stage))
-        files = list((stage / f'V{version}').glob('*.exe'))
-        if len(files) != 1:
+        version_dir = stage / f'V{version}'
+        exe_files = list(version_dir.glob('*.exe'))
+        if len(exe_files) != 1:
             raise ValueError('Expected exactly one Python analyzer EXE')
+        changelog_src = ROOT / CHANGELOG_SOURCES['Py']
+        if not changelog_src.is_file() or changelog_src.stat().st_size <= 0:
+            raise ValueError(f'Incomplete Python package: missing {changelog_src}')
+        changelog_dst = version_dir / BUNDLED_CHANGELOG_NAME
+        if not changelog_dst.is_file():
+            shutil.copy2(changelog_src, changelog_dst)
+        files = [exe_files[0], changelog_dst]
     with ZipFile(out / name, 'w', ZIP_DEFLATED, compresslevel=6) as archive:
         for file in files:
-            archive.write(file, file.relative_to(stage) if prefix == 'CS' else file.name)
-    with ZipFile(out / name) as archive:
-        if archive.testzip() is not None:
-            raise ValueError('Analyzer ZIP failed its integrity check')
+            archive.write(file, file.relative_to(stage).as_posix() if prefix == 'CS' else file.name)
+    verify_analyzer_zip(out / name, prefix)
     print(f'Built {name}')
 
 

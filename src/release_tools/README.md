@@ -8,7 +8,7 @@
 python .\src\release_tools\build_windows.py --out .\release-rebuild
 ```
 
-默认构建二十个版本。可用 `--version 2.1.2` 只构建当前正式版，也可多次指定 `--version`。默认使用 `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`；可用 `--csc` 指定编译器。构建程序拒绝覆盖已有版本目录。中间产物生成于临时目录。默认发布根目录为 `local_data/releases/Python/`。外发 ZIP 保留单个 EXE；本机版本目录附 `更新日志.md`。
+默认构建二十个版本。可用 `--version 2.1.2` 只构建当前正式版，也可多次指定 `--version`。默认使用 `%WINDIR%\Microsoft.NET\Framework64\v4.0.30319\csc.exe`；可用 `--csc` 指定编译器。构建程序拒绝覆盖已有版本目录。中间产物生成于临时目录。默认发布根目录为 `local_data/releases/Python/`。本机版本目录 `Vx.y.z/` 与外发 ZIP 均在便携 EXE 同级路径强制附带非空 `更新日志.md`，缺失、为空或放错路径时中止打包。
 
 本机更新请指定要发布的版本，例如 `python .\src\release_tools\build_windows.py --version 2.1.2`（版本目录不得已存在）。构建产物写入本机标准目录后，自动刷新根目录两个快捷方式；使用 `--out` 指向其他目录只生成构建产物，不改快捷方式。手动放置新版后可运行 `.\tools\Update-LocalShortcuts.ps1`。
 

@@ -253,6 +253,77 @@ class ReleaseRules(unittest.TestCase):
                 r.republish('owner/repo', 'Py_V2.1.2', files, 'Py')
             mutate.assert_not_called()
 
+    def test_verify_analyzer_zip_requires_changelog_alongside_exe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            cs_ok = base / 'cs_ok.zip'
+            with ZipFile(cs_ok, 'w') as z:
+                z.writestr('IMTS_LogViewer_CS_V2.1.0/IMTS.LogWorkbench.exe', b'MZ')
+                z.writestr('IMTS_LogViewer_CS_V2.1.0/更新日志.md', '# 更新日志\n'.encode('utf-8'))
+            r.verify_analyzer_zip(cs_ok, 'CS')
+
+            py_ok = base / 'py_ok.zip'
+            with ZipFile(py_ok, 'w') as z:
+                z.writestr('IMTS_日志分析软件_V2.1.2.exe', b'MZ')
+                z.writestr('更新日志.md', '# 更新日志\n'.encode('utf-8'))
+            r.verify_analyzer_zip(py_ok, 'Py')
+
+            bad_cases = [
+                ('CS', {'IMTS_LogViewer_CS_V2.1.0/IMTS.LogWorkbench.exe': b'MZ'}),
+                ('CS', {'IMTS_LogViewer_CS_V2.1.0/IMTS.LogWorkbench.exe': b'MZ', '更新日志.md': b'# wrong dir'}),
+                ('CS', {'IMTS_LogViewer_CS_V2.1.0/IMTS.LogWorkbench.exe': b'MZ', 'IMTS_LogViewer_CS_V2.1.0/更新日志.md': b''}),
+                ('Py', {'IMTS_日志分析软件_V2.1.2.exe': b'MZ'}),
+                ('Py', {'IMTS_日志分析软件_V2.1.2.exe': b'MZ', 'docs/更新日志.md': b'# wrong dir'}),
+                ('Py', {'IMTS_日志分析软件_V2.1.2.exe': b'MZ', '更新日志.md': b''}),
+            ]
+            for idx, (prefix, entries) in enumerate(bad_cases):
+                zip_file = base / f'bad_{idx}.zip'
+                with ZipFile(zip_file, 'w') as z:
+                    for name, payload in entries.items():
+                        z.writestr(name, payload)
+                with self.subTest(prefix=prefix, entries=list(entries)), self.assertRaises(ValueError):
+                    r.verify_analyzer_zip(zip_file, prefix)
+
+    def test_build_bundles_changelog_alongside_exe_for_cs_and_py(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            desk = root / 'imts_csharp' / 'Desktop'
+            desk.mkdir(parents=True)
+            (desk / 'Start-Safe.cmd').write_text('@echo off\n', encoding='utf-8')
+            (desk / 'IMTS_HostDiag.cmd').write_text('@echo off\n', encoding='utf-8')
+            py_log = root / 'src' / 'release_tools' / '更新日志.md'
+            py_log.parent.mkdir(parents=True)
+            py_log.write_text('# Python 更新日志\n\n## V2.1.2\n- 说明\n', encoding='utf-8')
+
+            def fake_run(*args, **kwargs):
+                if args[:2] == ('dotnet', 'publish'):
+                    out_dir = Path(args[args.index('-o') + 1])
+                    out_dir.mkdir(parents=True, exist_ok=True)
+                    (out_dir / 'IMTS.LogWorkbench.exe').write_bytes(b'MZ')
+                    (out_dir / 'coreclr.dll').write_bytes(b'MZ')
+                    (out_dir / '更新日志.md').write_text('# C# 更新日志\n', encoding='utf-8')
+                elif any('build_windows.py' in str(a) for a in args):
+                    stage_dir = Path(args[args.index('--out') + 1]) / f"V{args[args.index('--version') + 1]}"
+                    stage_dir.mkdir(parents=True, exist_ok=True)
+                    (stage_dir / 'IMTS_日志分析软件_V2.1.2.exe').write_bytes(b'MZ')
+
+            cs_out = root / 'out_cs'
+            py_out = root / 'out_py'
+            with patch.object(r, 'ROOT', root), patch.object(r, 'run', side_effect=fake_run), \
+                 patch.object(r, 'python_checks'):
+                r.build('CS', '2.1.0', cs_out)
+                r.build('Py', '2.1.2', py_out)
+
+            cs_zip = r.analyzer_name('CS', '2.1.0')
+            cs_root = Path(cs_zip).stem
+            with ZipFile(cs_out / cs_zip) as z:
+                names = set(z.namelist())
+                self.assertIn(f'{cs_root}/IMTS.LogWorkbench.exe', names)
+                self.assertIn(f'{cs_root}/更新日志.md', names)
+            with ZipFile(py_out / r.analyzer_name('Py', '2.1.2')) as z:
+                names = set(z.namelist())
+                self.assertEqual(names, {'IMTS_日志分析软件_V2.1.2.exe', '更新日志.md'})
+
 
 if __name__ == '__main__':
     unittest.main()

@@ -34,3 +34,20 @@ class ParityReleaseTests(unittest.TestCase):
         self.assertTrue(flags.diagnostic)
         self.assertEqual(flags.path, Path('样本 1/rec_0.txt'))
         self.assertIsNone(launch_options(['']).path)
+
+    def test_bundle_changelog_places_nonempty_file_alongside_exe(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            dest = root / 'V2.1.2'
+            dest.mkdir()
+            copied = build.bundle_changelog(dest)
+            self.assertEqual(copied, dest / '更新日志.md')
+            self.assertTrue(copied.is_file())
+            self.assertGreater(copied.stat().st_size, 0)
+
+            empty_src = root / 'empty.md'
+            empty_src.write_bytes(b'')
+            with self.assertRaises(ValueError):
+                build.bundle_changelog(dest, empty_src)
+            with self.assertRaises(ValueError):
+                build.bundle_changelog(dest, root / 'missing.md')

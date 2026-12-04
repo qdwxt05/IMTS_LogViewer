@@ -14,6 +14,7 @@ from zipfile import ZIP_DEFLATED, ZipFile
 ROOT = Path(__file__).resolve().parents[2]
 SOURCE = ROOT / 'src'
 TOOLS = Path(__file__).resolve().parent
+CHANGELOG = TOOLS / '更新日志.md'
 PRODUCT = 'IMTS_日志分析软件'
 CURRENT = '2.1.2'
 VERSIONS = ('0.0.1', '0.0.2', '0.0.3', '0.0.4', '1.0.0', '1.0.1', '1.0.2', '1.0.3', '1.1.0', '1.1.1', '1.1.2', '1.1.3', '1.1.4', '1.1.5', '1.1.6', '1.1.7', '2.0.0', '2.1.0', '2.1.1', CURRENT)
@@ -149,6 +150,14 @@ def build(version: str, scratch: Path, csc: Path, runtime: Path) -> Path:
     return exe
 
 
+def bundle_changelog(dest: Path, source: Path = CHANGELOG) -> Path:
+    if not source.is_file() or source.stat().st_size <= 0:
+        raise ValueError(f'Missing non-empty changelog: {source}')
+    target = dest / '更新日志.md'
+    shutil.copy2(source, target)
+    return target
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--version', action='append', choices=VERSIONS, help='repeat to select versions (default: build all)')
@@ -162,6 +171,8 @@ def main(argv=None):
         p.error('Build on Windows with 64-bit Python and Tkinter.')
     if not args.csc.is_file():
         p.error('The .NET Framework C# compiler was not found. Specify it with --csc.')
+    if not CHANGELOG.is_file() or CHANGELOG.stat().st_size <= 0:
+        p.error(f'Missing non-empty changelog: {CHANGELOG}')
     versions = tuple(dict.fromkeys(args.version or VERSIONS))
     for version in versions:
         if (args.out / f'V{version}').exists():
@@ -178,6 +189,7 @@ def main(argv=None):
             dest = args.out / f'V{version}'
             dest.mkdir(parents=True, exist_ok=False)
             print(shutil.copy2(exe, dest / exe.name), flush=True)
+            print(bundle_changelog(dest), flush=True)
     if args.out.resolve() == local_out.resolve():
         subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass',
                         '-File', str(ROOT / 'tools' / 'Update-LocalShortcuts.ps1')], check=True, cwd=ROOT)
