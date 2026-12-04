@@ -179,8 +179,52 @@ static class UpdateChecks {
             Check(scriptBytes.Length >= 3 && scriptBytes[0] == 0xEF && scriptBytes[1] == 0xBB && scriptBytes[2] == 0xBF,
                   "PowerShell 5.1 apply script uses UTF-8 BOM for Chinese paths");
             string scriptText = File.ReadAllText(scriptPath, Encoding.UTF8);
-            Check(scriptText.Contains("IMTS_显示配置.json") && scriptText.Contains("磁驱日志分析"),
-                  "apply script protects user configuration and preserves Chinese paths");
+            Check(scriptText.Contains("IMTS_显示配置.json") && scriptText.Contains("磁驱日志分析") && scriptText.Contains(".imts-update"),
+                  "apply script protects user configuration, preserves Chinese paths and cleans .imts-update");
+
+            // 8b. ResolveWorkDirectory skips invalid/blocked path and falls back to writable candidate
+            string blockingFile = Path.Combine(tmpDir.FullName, "not-a-dir");
+            File.WriteAllText(blockingFile, "block");
+            string fallbackDir = Path.Combine(tmpDir.FullName, ".imts-update");
+            string chosenWork = UpdateService.ResolveWorkDirectory(Path.Combine(blockingFile, "sub"), fallbackDir);
+            Check(chosenWork == fallbackDir && Directory.Exists(fallbackDir),
+                  "ResolveWorkDirectory falls back cleanly when first candidate cannot be created");
+
+            // 8c. End-to-end Windows PowerShell 5.1 apply script execution (Chinese path, config preservation, .imts-update cleanup)
+            string psExe = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            if (OperatingSystem.IsWindows() && File.Exists(psExe)) {
+                string e2eTarget = Path.Combine(tmpDir.FullName, "磁驱实测目录");
+                string e2eWork = Path.Combine(e2eTarget, ".imts-update");
+                string e2eStage = Path.Combine(e2eWork, "stage-e2e");
+                Directory.CreateDirectory(e2eStage);
+                File.WriteAllText(Path.Combine(e2eTarget, "IMTS_显示配置.json"), "{\"keep\":true}", Encoding.UTF8);
+                File.WriteAllText(Path.Combine(e2eTarget, "IMTS.LogWorkbench.dll"), "old-v208", Encoding.UTF8);
+                File.WriteAllText(Path.Combine(e2eStage, "IMTS.LogWorkbench.dll"), "new-v2010", Encoding.UTF8);
+                File.WriteAllText(Path.Combine(e2eStage, "IMTS_显示配置.json"), "{\"bad\":true}", Encoding.UTF8);
+                string e2eZip = Path.Combine(e2eWork, "IMTS_LogViewer.zip");
+                File.WriteAllText(e2eZip, "zip");
+                string e2eScript = Path.Combine(e2eWork, "apply-e2e.ps1");
+                UpdateService.WriteApplyScript(e2eScript, 999999, e2eStage, e2eTarget + "\\", "IMTS.LogWorkbench.exe", e2eZip);
+                string rawPs = File.ReadAllText(e2eScript, Encoding.UTF8);
+                Check(rawPs.Contains("Start-Process -FilePath $exePath -WorkingDirectory $targetDir"), "apply script launches updated exe from install dir");
+                // Validate unmodified script AST, then execute with Start-Process stubbed so no stray process holds temp dir locks.
+                string dryScript = Path.Combine(e2eWork, "apply-dry.ps1");
+                File.WriteAllText(dryScript, rawPs.Replace("Start-Process -FilePath $exePath -WorkingDirectory $targetDir",
+                    "Set-Content -LiteralPath (Join-Path $targetDir 'restarted.txt') -Value $exePath -Encoding UTF8"), new UTF8Encoding(true));
+                File.Delete(e2eScript);
+                using var proc = System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo {
+                    FileName = psExe,
+                    Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{dryScript}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WorkingDirectory = e2eTarget
+                })!;
+                Check(proc.WaitForExit(15000) && proc.ExitCode == 0, "apply script exits cleanly under PowerShell 5.1");
+                Check(File.ReadAllText(Path.Combine(e2eTarget, "IMTS.LogWorkbench.dll"), Encoding.UTF8) == "new-v2010", "apply script replaces binaries");
+                Check(File.ReadAllText(Path.Combine(e2eTarget, "IMTS_显示配置.json"), Encoding.UTF8) == "{\"keep\":true}", "apply script preserves IMTS_显示配置.json");
+                Check(File.ReadAllText(Path.Combine(e2eTarget, "restarted.txt"), Encoding.UTF8).Trim().EndsWith("IMTS.LogWorkbench.exe"), "apply script targets IMTS.LogWorkbench.exe");
+                Check(!Directory.Exists(e2eWork), "apply script removes empty .imts-update folder cleanly");
+            }
 
             // 9. Low-speed auto-failover: direct trickles below threshold -> auto-switches to gh.dpik.top
             var noise = new byte[12000];
@@ -258,7 +302,10 @@ static class UpdateChecks {
                       "manual switch emits clear switch notification");
             }
         } finally {
-            tmpDir.Delete(true);
+            for (int t = 0; t < 10; t++) {
+                try { if (tmpDir.Exists) tmpDir.Delete(true); break; }
+                catch (IOException) when (t < 9) { Thread.Sleep(100); }
+            }
         }
         Console.WriteLine("PASS: update version compare, direct & 4-mirror fallback, SHA-256 tamper failover, slow-speed & manual switchover, safe extract and UTF-8 BOM apply script");
     }

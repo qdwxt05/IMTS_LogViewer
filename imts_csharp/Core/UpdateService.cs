@@ -474,6 +474,21 @@ public sealed class UpdateService : IDisposable {
         }
     }
 
+    public static string ResolveWorkDirectory(params string?[] candidates) {
+        var tried = new List<string>();
+        foreach (string? dir in candidates) {
+            if (string.IsNullOrWhiteSpace(dir)) continue;
+            try {
+                Directory.CreateDirectory(dir);
+                if (CanWriteInstallDirectory(dir)) return dir;
+                tried.Add($"{dir}（无写权限）");
+            } catch (Exception ex) {
+                tried.Add($"{dir}（{ex.Message}）");
+            }
+        }
+        throw new IOException("无法创建可写的更新暂存目录：\n" + string.Join("\n", tried));
+    }
+
     public static string ExtractVerifiedPackage(string zipPath, string stageDirectory) {
         ValidateZipPackage(zipPath);
         if (Directory.Exists(stageDirectory)) Directory.Delete(stageDirectory, true);
@@ -514,16 +529,20 @@ public sealed class UpdateService : IDisposable {
 
     public static string WriteApplyScript(string scriptPath, int processId, string stageDir, string targetDir, string exeName, string zipPath) {
         static string PsQuote(string s) => "'" + s.Replace("'", "''") + "'";
-        string backupDir = Path.Combine(Path.GetDirectoryName(stageDir)!, $"backup-{Guid.NewGuid():N}");
+        targetDir = targetDir.TrimEnd('\\', '/');
+        string workRoot = Path.GetDirectoryName(stageDir)!;
+        string backupDir = Path.Combine(workRoot, $"backup-{Guid.NewGuid():N}");
         string script = $$"""
             $ErrorActionPreference = 'Stop'
             $waitPid = {{processId}}
             $stageDir = {{PsQuote(stageDir)}}
             $targetDir = {{PsQuote(targetDir)}}
+            $workRoot = {{PsQuote(workRoot)}}
             $backupDir = {{PsQuote(backupDir)}}
             $zipPath = {{PsQuote(zipPath)}}
             $exePath = Join-Path $targetDir {{PsQuote(exeName)}}
             $selfPath = $MyInvocation.MyCommand.Path
+            Set-Location -LiteralPath $targetDir
 
             for ($i = 0; $i -lt 150; $i++) {
                 if (-not (Get-Process -Id $waitPid -ErrorAction SilentlyContinue)) { break }
@@ -566,6 +585,9 @@ public sealed class UpdateService : IDisposable {
                 Remove-Item -LiteralPath $backupDir -Recurse -Force -ErrorAction SilentlyContinue
                 Remove-Item -LiteralPath $zipPath -Force -ErrorAction SilentlyContinue
                 Remove-Item -LiteralPath $selfPath -Force -ErrorAction SilentlyContinue
+                if ((Split-Path -Leaf $workRoot) -ieq '.imts-update' -and (Get-ChildItem -LiteralPath $workRoot -Force -ErrorAction SilentlyContinue | Measure-Object).Count -eq 0) {
+                    Remove-Item -LiteralPath $workRoot -Force -ErrorAction SilentlyContinue
+                }
             } catch {
                 $err = $_.Exception.Message
                 if (Test-Path -LiteralPath $backupDir) {

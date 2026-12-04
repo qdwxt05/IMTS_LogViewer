@@ -290,15 +290,27 @@ internal sealed class UpdateDialog : Window {
         var ui = ShowDownloadUi(info.AssetName, () => control.SwitchNext());
         var progress = new Progress<UpdateDownloadProgress>(p => ApplyDownloadProgress(ui, info.AssetName, p));
 
-        string workRoot = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IMTS_LogViewer", "updates");
+        string localApp = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IMTS_LogViewer", "updates");
+        string tempUpdates = Path.Combine(Path.GetTempPath(), "IMTS_LogViewer", "updates");
+        string installWork = Path.Combine(installDir, ".imts-update");
+        string? saveDir = saveTarget is not null ? Path.GetDirectoryName(saveTarget) : null;
+        string? downloadTempDir = null;
         try {
+            string workRoot = applyAndRestart
+                ? UpdateService.ResolveWorkDirectory(installWork, localApp, tempUpdates)
+                : (downloadTempDir = UpdateService.ResolveWorkDirectory(
+                    saveDir is not null ? Path.Combine(saveDir, $".imts-dl-{Guid.NewGuid():N}") : null,
+                    installWork, localApp, tempUpdates));
+
             using var service = serviceFactory();
             var result = await service.DownloadAsync(info, workRoot, progress, token, control);
             if (token.IsCancellationRequested) return;
 
             if (!applyAndRestart) {
-                File.Copy(result.ZipPath, saveTarget!, overwrite: true);
-                try { File.Delete(result.ZipPath); } catch (Exception) { }
+                File.Move(result.ZipPath, saveTarget!, overwrite: true);
+                if (downloadTempDir is not null && Path.GetFileName(downloadTempDir).StartsWith(".imts-dl-", StringComparison.Ordinal)) {
+                    try { Directory.Delete(downloadTempDir, true); } catch (Exception) { }
+                }
                 ShowDownloadOnlyComplete(saveTarget!, result);
                 return;
             }
@@ -315,19 +327,27 @@ internal sealed class UpdateDialog : Window {
                 UpdateService.WriteApplyScript(scriptPath, Environment.ProcessId, stageDir, installDir, "IMTS.LogWorkbench.exe", result.ZipPath);
             }, token);
 
+            string psExe = Path.Combine(Environment.SystemDirectory, "WindowsPowerShell", "v1.0", "powershell.exe");
+            if (!File.Exists(psExe)) psExe = "powershell.exe";
             onBeforeRestart?.Invoke();
             Process.Start(new ProcessStartInfo {
-                FileName = "powershell.exe",
+                FileName = psExe,
                 Arguments = $"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"{scriptPath}\"",
                 UseShellExecute = false,
                 CreateNoWindow = true,
-                WorkingDirectory = workRoot
+                WorkingDirectory = installDir
             });
             Close();
             Application.Current?.Shutdown();
         } catch (OperationCanceledException) when (token.IsCancellationRequested) {
+            if (downloadTempDir is not null && Path.GetFileName(downloadTempDir).StartsWith(".imts-dl-", StringComparison.Ordinal)) {
+                try { Directory.Delete(downloadTempDir, true); } catch (Exception) { }
+            }
             if (currentInfo is not null) ShowResult(currentInfo);
         } catch (Exception ex) {
+            if (downloadTempDir is not null && Path.GetFileName(downloadTempDir).StartsWith(".imts-dl-", StringComparison.Ordinal)) {
+                try { Directory.Delete(downloadTempDir, true); } catch (Exception) { }
+            }
             ShowError("更新下载或校验失败", ex.Message, retryCheck: false);
         }
     }
