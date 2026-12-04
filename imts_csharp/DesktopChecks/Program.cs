@@ -185,6 +185,8 @@ static class Smoke {
         if(args[0]=="--inspection-demo"){try{return InspectionDemo(args[1],args[2],args.Length>3?int.Parse(args[3]):1340);}finally{app.Shutdown();}}
         if(args[0]=="--mover-demo"){try{return MoverDemo(args[1],args[2],args[3],args.Length>4?args[4]:null);}finally{app.Shutdown();}}
         if(args[0]=="--update-demo"){try{return UpdateDemo(args[1],args.Length>2?args[2]:null);}finally{app.Shutdown();}}
+        if(args[0]=="--ssh-workspace"){try{return SshWorkspace();}catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{app.Shutdown();}}
+        if(args[0]=="--ssh-demo"){try{return SshDemo(args[1],args[2],args[3]);}finally{app.Shutdown();}}
         if(args[0]=="--perf"){try{return Perf(args[1]);}finally{app.Shutdown();}}
         if(args[0]=="--instant-range"){try{return InstantRange();}finally{app.Shutdown();}}
         if(args[0]=="--monitor-drag"){try{return MonitorDragCheck();}finally{app.Shutdown();}}
@@ -757,6 +759,102 @@ static class Smoke {
             }
             return 0;
         }finally{owner.Close();}
+    }
+    static int SshWorkspace(){
+        var dir=Directory.CreateTempSubdirectory("imts-ssh-ui-");
+        var cfgPath=Path.Combine(dir.FullName,"display.json");
+        var logsRoot=Path.Combine(dir.FullName,"Logs");
+        var batchA=Directory.CreateDirectory(Path.Combine(logsRoot,"2026-12-05_05-40-12_配对超声波")).FullName;
+        var batchB=Directory.CreateDirectory(Path.Combine(logsRoot,"2026-12-03_22-51-47_超声波转接片")).FullName;
+        var w=new MainWindow(cfgPath);
+        try{
+            VerifyIoIdentity(Path.Combine(batchA,"rec_1.txt"));
+            File.Copy(Path.Combine(batchA,"rec_1.txt"),Path.Combine(batchA,"log_1.txt"));
+            File.Copy(Path.Combine(batchA,"rec_1.txt"),Path.Combine(batchB,"rec_2.txt"));
+            File.Copy(Path.Combine(batchA,"rec_1.txt"),Path.Combine(logsRoot,"log_4.txt"));
+            Directory.CreateDirectory(Path.Combine(logsRoot,".ssh-pins"));
+
+            var sshNav=(RadioButton)w.FindName("SshNav");
+            var sshPage=(FrameworkElement)w.FindName("SshPage");
+            var analysis=(FrameworkElement)w.FindName("AnalysisPage");
+            var overview=(FrameworkElement)w.FindName("OverviewPage");
+            var addr=(TextBox)w.FindName("SshAddressBox");
+            var remote=(TextBox)w.FindName("SshRemoteBox");
+            var localBox=(TextBox)w.FindName("SshLocalBox");
+            var pwd=(PasswordBox)w.FindName("SshPasswordBox");
+            var threads=(ComboBox)w.FindName("SshThreadsPicker");
+            var localGrid=(DataGrid)w.FindName("SshLocalGrid");
+            var filter=(TextBox)w.FindName("SshLocalFilterBox");
+
+            Check(addr.Text=="sinsegye@192.168.250.150:2224"&&remote.Text=="/opt/SinsegyeRTE/PlcLogic/Log/"&&(int)threads.SelectedItem==4,"SSH defaults match Python downloader");
+            Check(Path.GetFileName((string)Method("GetActiveLogsDirectory").Invoke(w,null)!)=="Logs"&&Path.GetFileName((string)Method("GetOpenLogsInitialDirectory").Invoke(w,null)!)=="Logs","default open & download directory targets Logs folder");
+
+            sshNav.IsChecked=true;
+            Check(sshPage.Visibility==Visibility.Visible&&analysis.Visibility==Visibility.Collapsed&&overview.Visibility==Visibility.Collapsed,"SSH tab switches cleanly to dedicated page");
+
+            localBox.Text=logsRoot;
+            Method("SshConfigInputChanged").Invoke(w,[localBox,new RoutedEventArgs()]);
+            Check((string)Method("GetOpenLogsInitialDirectory").Invoke(w,null)! == logsRoot,"open dialogs follow updated active Logs directory");
+            Wait((Task)Method("RefreshLocalLogsAsync").Invoke(w,null)!);
+            Check(localGrid.Items.Count==3,"Logs browser lists 2 batch folders and 1 standalone log while hiding .ssh-pins");
+
+            // Expand first folder and verify its 2 children appear.
+            var firstFolder=localGrid.Items.Cast<object>().Single(x=>(string)x.GetType().GetProperty("FullPath")!.GetValue(x)! == batchA);
+            Method("ToggleLocalFolderRow").Invoke(w,[new FrameworkElement{Tag=firstFolder},new RoutedEventArgs()]);
+            Check(localGrid.Items.Count==5,"expanding batchA reveals rec_1.txt and log_1.txt children");
+
+            // Filter matches standalone log_4.txt
+            filter.Text="log_4";
+            Check(localGrid.Items.Count==1&&(string)localGrid.Items[0].GetType().GetProperty("Name")!.GetValue(localGrid.Items[0])! == "log_4.txt","local Logs filter narrows rows immediately");
+            filter.Text="";
+
+            // Quick open batch folder loads it and switches back to TrendNav
+            var targetFolder=localGrid.Items.Cast<object>().First(x=>(string)x.GetType().GetProperty("FullPath")!.GetValue(x)! == batchA);
+            Wait((Task)Method("OpenLocalLogRowAsync").Invoke(w,[targetFolder])!);
+            Check(((RadioButton)w.FindName("TrendNav")).IsChecked==true&&sshPage.Visibility==Visibility.Collapsed&&Field("catalog").GetValue(w) is LogCatalog,"quick open loads selected Logs folder and switches to Trend page");
+
+            // Save config persists SSH address/remote/local/threads without persisting password
+            pwd.Password="top-secret-password";
+            addr.Text="admin@10.0.0.5:22";
+            threads.SelectedItem=6;
+            Method("SaveConfiguration").Invoke(w,null);
+            string savedJson=File.ReadAllText(cfgPath);
+            Check(savedJson.Contains("admin@10.0.0.5:22")&&!savedJson.Contains("top-secret-password"),"config persists SSH settings without password");
+
+            var reopened=new MainWindow(cfgPath);
+            try{
+                Check(((TextBox)reopened.FindName("SshAddressBox")).Text=="admin@10.0.0.5:22"&&
+                      ((TextBox)reopened.FindName("SshLocalBox")).Text==logsRoot&&
+                      (int)((ComboBox)reopened.FindName("SshThreadsPicker")).SelectedItem==6,"reopened window restores SSH settings");
+            }finally{reopened.Close();}
+
+            Console.WriteLine("PASS: SSH tab defaults, Logs open directory, expandable local Logs browser, quick open, and password-free config persistence");
+            return 0;
+        }finally{w.Close();dir.Delete(true);}
+    }
+    static int SshDemo(string logsPath,string downloadingPng,string fallbackPng){
+        var w=new MainWindow(null);
+        try{
+            ((RadioButton)w.FindName("SshNav")).IsChecked=true;
+            var root=(FrameworkElement)w.Content;const int width=1340,height=835;
+            void Capture(string outFile){
+                root.Measure(new Size(width,height));root.Arrange(new Rect(0,0,width,height));root.UpdateLayout();
+                w.Dispatcher.Invoke(()=>{},DispatcherPriority.ApplicationIdle);root.UpdateLayout();
+                var bmp=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);bmp.Render(root);
+                var bg=new DrawingVisual();using(var dc=bg.RenderOpen()){var b=new Rect(0,0,width,height);dc.DrawRectangle(w.Background,null,b);dc.DrawImage(bmp,b);}
+                var flat=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);flat.Render(bg);
+                var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(flat));using var f=File.Create(outFile);enc.Save(f);
+            }
+            Method("PreviewSshDemo").Invoke(w,[logsPath,true,false]);
+            Capture(downloadingPng);
+            var tGrid=(DataGrid)w.FindName("SshTransferGrid");
+            var lGrid=(DataGrid)w.FindName("SshLocalGrid");
+            Check(tGrid.Columns[0].ActualWidth>=200&&lGrid.Columns[0].ActualWidth>=200,"SSH transfer and local Logs grids lay out readable columns");
+            Method("PreviewSshDemo").Invoke(w,[logsPath,false,true]);
+            Capture(fallbackPng);
+            Console.WriteLine($"PASS: rendered SSH demos {downloadingPng} & {fallbackPng}");
+            return 0;
+        }finally{w.Close();}
     }
     static int MoverDemo(string path,string groupPng,string trendPng,string? category=null){
         var w=new MainWindow(null);

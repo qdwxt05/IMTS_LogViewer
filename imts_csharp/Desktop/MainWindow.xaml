@@ -68,13 +68,13 @@
   <Border Background="White" BorderBrush="{StaticResource Border}" BorderThickness="0,0,0,1" Margin="-12,-8,-12,8" Padding="12,3,6,0">
    <DockPanel>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,2,0,4">
-     <Button Click="OpenFolder" Style="{StaticResource PrimaryButton}" Height="30" Padding="12,0" AutomationProperties.Name="打开文件夹">
+     <Button Click="OpenFolder" Style="{StaticResource PrimaryButton}" Height="30" Padding="12,0" ToolTip="打开日志目录（默认定位到 Logs 目录）" AutomationProperties.Name="打开文件夹">
       <StackPanel Orientation="Horizontal">
        <Path Width="13" Height="11" Margin="0,0,6,0" VerticalAlignment="Center" Stretch="Uniform" Stroke="White" StrokeThickness="1.4" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 1,3 C 1,2.2 1.7,1.5 2.5,1.5 L 5.5,1.5 L 6.8,3 L 12.5,3 C 13.3,3 14,3.7 14,4.5 L 14,10.5 C 14,11.3 13.3,12 12.5,12 L 2.5,12 C 1.7,12 1,11.3 1,10.5 Z"/>
        <TextBlock Text="打开文件夹" Foreground="White" VerticalAlignment="Center"/>
       </StackPanel>
      </Button>
-     <Button Click="OpenFile" Height="30" Padding="11,0" AutomationProperties.Name="打开日志">
+     <Button Click="OpenFile" Height="30" Padding="11,0" ToolTip="打开单个日志（默认定位到 Logs 目录）" AutomationProperties.Name="打开日志">
       <StackPanel Orientation="Horizontal">
        <Path Width="11" Height="13" Margin="0,0,6,0" VerticalAlignment="Center" Stretch="Uniform" Stroke="{StaticResource Muted}" StrokeThickness="1.35" StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round" Data="M 2,1 L 7.5,1 L 11,4.5 L 11,12 C 11,12.6 10.6,13 10,13 L 2,13 C 1.4,13 1,12.6 1,12 L 1,2 C 1,1.4 1.4,1 2,1 Z M 7.5,1 L 7.5,4.5 L 11,4.5"/>
        <TextBlock Text="打开日志" VerticalAlignment="Center"/>
@@ -85,6 +85,12 @@
      <RadioButton x:Name="TrendNav" Style="{StaticResource PageTab}" GroupName="Page" Content="趋势与快照" FontSize="14.5" Checked="Navigate" VerticalAlignment="Center"/>
      <RadioButton x:Name="GroupNav" Style="{StaticResource PageTab}" GroupName="Page" Content="按类分组" FontSize="14.5" Margin="2,0,0,0" Checked="Navigate" VerticalAlignment="Center"/>
      <RadioButton x:Name="OverviewNav" Style="{StaticResource PageTab}" GroupName="Page" Content="日志总览" FontSize="14.5" Margin="2,0,0,0" Checked="Navigate" VerticalAlignment="Center"/>
+     <RadioButton x:Name="SshNav" Style="{StaticResource PageTab}" GroupName="Page" FontSize="14.5" Margin="2,0,0,0" Checked="Navigate" VerticalAlignment="Center" AutomationProperties.Name="SSH 下载">
+      <StackPanel Orientation="Horizontal">
+       <Ellipse x:Name="SshActiveDot" Width="7" Height="7" Fill="#0E6BA8" Margin="0,0,6,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+       <TextBlock Text="SSH 下载" Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=RadioButton}}" VerticalAlignment="Center"/>
+      </StackPanel>
+     </RadioButton>
     </StackPanel>
    </DockPanel>
   </Border>
@@ -412,6 +418,223 @@
        <DataGridTextColumn Header="起始行" Width="86" Binding="{Binding First}"/>
        <DataGridTextColumn Header="结束行" Width="86" Binding="{Binding Last}"/>
        <DataGridTextColumn Header="详情" Binding="{Binding Detail}" Width="*"/>
+      </DataGrid.Columns>
+     </DataGrid>
+    </DockPanel>
+   </Border>
+  </Grid>
+
+  <!-- SSH 下载页（上下布局：上方连接与队列，下方本地 Logs 快速浏览器） -->
+  <Grid x:Name="SshPage" Grid.Row="2" Visibility="Collapsed">
+   <Grid.RowDefinitions>
+    <RowDefinition Height="1.15*" MinHeight="285"/>
+    <RowDefinition Height="8"/>
+    <RowDefinition Height="1*" MinHeight="210"/>
+   </Grid.RowDefinitions>
+
+   <!-- 上半区：SSH 参数表单 + 实时进度与传输队列 -->
+   <Grid Grid.Row="0">
+    <Grid.RowDefinitions>
+     <RowDefinition Height="Auto"/>
+     <RowDefinition Height="8"/>
+     <RowDefinition Height="*"/>
+    </Grid.RowDefinitions>
+
+    <Border Grid.Row="0" Style="{StaticResource WorkbenchCard}" Padding="12,9">
+     <StackPanel>
+      <DockPanel Margin="0,0,0,7">
+       <TextBlock DockPanel.Dock="Right" Text="支持回车直接开始下载 · 1–8 线程并发" FontSize="11.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+       <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+        <TextBlock Text="SSH 只读日志下载" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0"/>
+        <Border Background="{StaticResource SurfaceSoft}" BorderBrush="{StaticResource GridLine}" BorderThickness="1" CornerRadius="10" Padding="8,2" VerticalAlignment="Center">
+         <TextBlock Text="SFTP 只读 · 首次校验 SHA-256 指纹 · 密码不落盘" FontSize="11" Foreground="{StaticResource AccentText}"/>
+        </Border>
+       </StackPanel>
+      </DockPanel>
+
+      <Grid>
+       <Grid.ColumnDefinitions>
+        <ColumnDefinition Width="66"/>
+        <ColumnDefinition Width="1.65*"/>
+        <ColumnDefinition Width="66"/>
+        <ColumnDefinition Width="1.15*"/>
+        <ColumnDefinition Width="66"/>
+        <ColumnDefinition Width="0.9*"/>
+       </Grid.ColumnDefinitions>
+       <Grid.RowDefinitions>
+        <RowDefinition Height="Auto"/>
+        <RowDefinition Height="6"/>
+        <RowDefinition Height="Auto"/>
+       </Grid.RowDefinitions>
+
+       <TextBlock Grid.Row="0" Grid.Column="0" Text="SSH 地址" FontSize="12.5" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"/>
+       <TextBox x:Name="SshAddressBox" Grid.Row="0" Grid.Column="1" Height="29" Padding="8,0" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12.5" LostFocus="SshConfigInputChanged" ToolTip="格式：用户名@主机:端口，例如 sinsegye@192.168.250.150:2224" AutomationProperties.Name="SSH 地址"/>
+
+       <TextBlock Grid.Row="0" Grid.Column="2" Text="远程目录" FontSize="12.5" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"/>
+       <TextBox x:Name="SshRemoteBox" Grid.Row="0" Grid.Column="3" Height="29" Padding="8,0" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12.5" LostFocus="SshConfigInputChanged" ToolTip="远程 Linux 绝对路径，例如 /opt/SinsegyeRTE/PlcLogic/Log/" AutomationProperties.Name="远程目录"/>
+
+       <TextBlock Grid.Row="0" Grid.Column="4" Text="SSH 密码" FontSize="12.5" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"/>
+       <PasswordBox x:Name="SshPasswordBox" Grid.Row="0" Grid.Column="5" Height="29" Padding="8,0" FontSize="12.5" KeyDown="SshPasswordKeyDown" ToolTip="仅用于当前连接，不保存到配置文件；按回车直接开始下载" AutomationProperties.Name="SSH 密码"/>
+
+       <TextBlock Grid.Row="2" Grid.Column="0" Text="下载目录" FontSize="12.5" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"/>
+       <DockPanel Grid.Row="2" Grid.Column="1">
+        <Button x:Name="SshDefaultDirButton" DockPanel.Dock="Right" Content="默认" Height="29" Padding="8,0" Margin="4,0,0,0" Click="RestoreDefaultSshDirectory" ToolTip="恢复默认下载目录（软件安装目录\Logs）"/>
+        <Button x:Name="SshBrowseButton" DockPanel.Dock="Right" Content="浏览…" Height="29" Padding="9,0" Margin="4,0,0,0" Click="BrowseSshDirectory" ToolTip="选择自定义日志保存目录"/>
+        <TextBox x:Name="SshLocalBox" Height="29" Padding="8,0" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" LostFocus="SshConfigInputChanged" AutomationProperties.Name="下载目录"/>
+       </DockPanel>
+
+       <TextBlock Grid.Row="2" Grid.Column="2" Text="目录后缀" FontSize="12.5" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" VerticalAlignment="Center" Margin="0,0,8,0"/>
+       <Grid Grid.Row="2" Grid.Column="3">
+        <TextBox x:Name="SshSuffixBox" Height="29" Padding="8,0" FontSize="12.5" AutomationProperties.Name="目录后缀"/>
+        <TextBlock Text="可留空，例如：一号设备" Margin="10,0,8,0" VerticalAlignment="Center" FontSize="12" Foreground="{StaticResource Subtle}" IsHitTestVisible="False">
+         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=SshSuffixBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+        </TextBlock>
+       </Grid>
+
+       <StackPanel Grid.Row="2" Grid.Column="4" Grid.ColumnSpan="2" Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+        <TextBlock Text="线程" FontSize="12.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="0,0,6,0"/>
+        <ComboBox x:Name="SshThreadsPicker" Style="{StaticResource WorkbenchSelect}" Width="54" Height="29" Margin="0,0,8,0" SelectionChanged="SshThreadsChanged" AutomationProperties.Name="下载线程数"/>
+        <Button x:Name="SshStartButton" Style="{StaticResource PrimaryButton}" Height="29" Padding="13,0" Margin="0,0,6,0" Click="StartSshDownload" AutomationProperties.Name="开始下载">
+         <TextBlock Text="开始下载" Foreground="White" VerticalAlignment="Center"/>
+        </Button>
+        <Button x:Name="SshCancelButton" Style="{StaticResource DangerSoftButton}" Height="29" Padding="11,0" Margin="0" Click="CancelSshDownload" AutomationProperties.Name="取消下载">
+         <TextBlock Text="取消" Foreground="#B83A3A" VerticalAlignment="Center"/>
+        </Button>
+       </StackPanel>
+      </Grid>
+
+      <Border Background="{StaticResource SurfaceSoft}" BorderBrush="{StaticResource GridLine}" BorderThickness="1" CornerRadius="6" Padding="10,5" Margin="0,8,0,0">
+       <DockPanel>
+        <TextBlock x:Name="SshPinHintText" DockPanel.Dock="Right" FontSize="11.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+         <TextBlock Text="本批保存到" FontSize="12" Foreground="{StaticResource Muted}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+         <TextBlock x:Name="SshBatchPathText" Text="开始下载时自动生成批次子目录" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" FontWeight="Medium" Foreground="{StaticResource AccentText}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+        </StackPanel>
+       </DockPanel>
+      </Border>
+
+      <Border x:Name="SshFallbackBanner" Visibility="Collapsed" Background="#FEF5E6" BorderBrush="#F2D3A0" BorderThickness="1" CornerRadius="6" Padding="10,5" Margin="0,6,0,0">
+       <DockPanel>
+        <Button DockPanel.Dock="Right" Content="改选目录…" Height="24" Padding="9,0" FontSize="11.5" Margin="8,0,0,0" Click="BrowseSshDirectory"/>
+        <TextBlock x:Name="SshFallbackText" FontSize="12" Foreground="#9A5B0B" TextWrapping="Wrap" VerticalAlignment="Center"/>
+       </DockPanel>
+      </Border>
+     </StackPanel>
+    </Border>
+
+    <Border Grid.Row="2" Style="{StaticResource WorkbenchCard}" Padding="12,8,12,9">
+     <DockPanel>
+      <DockPanel DockPanel.Dock="Top" Margin="0,0,0,7">
+       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+        <Button x:Name="SshOpenBatchButton" Style="{StaticResource SoftButton}" Height="25" Padding="10,0" FontSize="11.5" Margin="0,0,6,0" Click="OpenLastSshBatch">
+         <TextBlock Text="立即打开本批分析" Foreground="{StaticResource AccentText}" VerticalAlignment="Center"/>
+        </Button>
+        <Button x:Name="SshExploreBatchButton" Content="打开本批目录" Height="25" Padding="9,0" FontSize="11.5" Margin="0" Click="ExploreLastSshBatch"/>
+       </StackPanel>
+       <WrapPanel VerticalAlignment="Center">
+        <TextBlock Text="传输队列" FontWeight="SemiBold" FontSize="13.5" VerticalAlignment="Center" Margin="0,0,8,0"/>
+        <Border x:Name="SshPhasePill" CornerRadius="10" Padding="9,2" Margin="0,0,12,0" VerticalAlignment="Center" Background="#F1F5F4">
+         <TextBlock x:Name="SshPhaseText" Text="等待开始" FontSize="11.5" FontWeight="SemiBold" Foreground="{StaticResource Muted}"/>
+        </Border>
+        <TextBlock Text="进度 " FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+        <TextBlock x:Name="SshPercentText" Text="0.0%" FontFamily="Consolas" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Accent}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+        <TextBlock Text="速度 " FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+        <TextBlock x:Name="SshRateText" Text="—" FontFamily="Consolas" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Ink}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+        <TextBlock Text="文件 " FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+        <TextBlock x:Name="SshCountText" Text="0 / 0" FontFamily="Consolas" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Ink}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+        <TextBlock Text="流量 " FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+        <TextBlock x:Name="SshBytesText" Text="0 B / 0 B" FontFamily="Consolas" FontSize="12.5" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+       </WrapPanel>
+      </DockPanel>
+      <ProgressBar x:Name="SshProgressBar" DockPanel.Dock="Top" Style="{StaticResource SshProgressBarStyle}" Minimum="0" Maximum="100" Value="0" Margin="0,0,0,7"/>
+      <DataGrid x:Name="SshTransferGrid" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False" CanUserResizeRows="False" SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource GridLine}" Background="White" BorderThickness="0" RowHeight="27" ColumnHeaderStyle="{StaticResource JumpColumnHeader}" RowStyle="{StaticResource WorkbenchGridRow}" CellStyle="{StaticResource WorkbenchGridCell}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" MouseDoubleClick="SshTransferRowDoubleClick" AutomationProperties.Name="SSH 传输文件列表">
+       <DataGrid.Columns>
+        <DataGridTemplateColumn Header="文件（相对路径）" Width="*"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12.5" Padding="4,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+        <DataGridTemplateColumn Width="96"><DataGridTemplateColumn.Header><TextBlock Text="大小" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" Padding="0,0,4,0"/></DataGridTemplateColumn.Header><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding SizeText}" FontFamily="Consolas" FontSize="12" Foreground="{StaticResource Muted}" TextAlignment="Right" Padding="0,0,8,0" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+        <DataGridTemplateColumn Width="84"><DataGridTemplateColumn.Header><TextBlock Text="状态" Foreground="{StaticResource Muted}" HorizontalAlignment="Center"/></DataGridTemplateColumn.Header><DataGridTemplateColumn.CellTemplate><DataTemplate><Border CornerRadius="9" Background="{Binding StateBg}" Padding="8,1" HorizontalAlignment="Center" VerticalAlignment="Center"><TextBlock Text="{Binding State}" FontSize="11" FontWeight="SemiBold" Foreground="{Binding StateFg}"/></Border></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+        <DataGridTemplateColumn Header="详情" Width="280"><DataGridTemplateColumn.CellTemplate><DataTemplate><TextBlock Text="{Binding Detail}" ToolTip="{Binding Detail}" FontSize="12" Foreground="{StaticResource Muted}" Padding="4,0" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/></DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+       </DataGrid.Columns>
+      </DataGrid>
+     </DockPanel>
+    </Border>
+   </Grid>
+
+   <GridSplitter Grid.Row="1" Style="{StaticResource HorizontalGripSplitter}" Height="8" HorizontalAlignment="Stretch" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" ToolTip="拖动调整下载队列与本地 Logs 浏览区高度"/>
+
+   <!-- 下半区：本地 Logs 目录快速浏览器 -->
+   <Border Grid.Row="2" Style="{StaticResource WorkbenchCard}" Padding="12,9">
+    <DockPanel>
+     <DockPanel DockPanel.Dock="Top" Margin="0,0,0,7">
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+       <Grid Width="198" Margin="0,0,6,0">
+        <TextBox x:Name="SshLocalFilterBox" Height="26" Padding="8,0" FontSize="12" TextChanged="SshLocalFilterChanged" AutomationProperties.Name="筛选本地 Logs"/>
+        <TextBlock Text="筛选目录或日志文件名…" Margin="10,0,8,0" VerticalAlignment="Center" FontSize="11.5" Foreground="{StaticResource Subtle}" IsHitTestVisible="False">
+         <TextBlock.Style><Style TargetType="TextBlock"><Setter Property="Visibility" Value="Collapsed"/><Style.Triggers><DataTrigger Binding="{Binding Text, ElementName=SshLocalFilterBox}" Value=""><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers></Style></TextBlock.Style>
+        </TextBlock>
+       </Grid>
+       <Button x:Name="SshLocalExpandAllButton" Content="展开全部" Height="26" Padding="9,0" FontSize="11.5" Margin="0,0,5,0" Click="ToggleExpandAllLocalLogs"/>
+       <Button x:Name="SshLocalRefreshButton" Content="刷新" Height="26" Padding="9,0" FontSize="11.5" Margin="0,0,5,0" Click="RefreshLocalLogsClick"/>
+       <Button x:Name="SshLocalExplorerButton" Content="资源管理器打开" Height="26" Padding="9,0" FontSize="11.5" Margin="0" Click="ExploreLocalLogsRoot"/>
+      </StackPanel>
+      <WrapPanel VerticalAlignment="Center">
+       <TextBlock Text="本地 Logs 目录" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" Margin="0,0,8,0"/>
+       <Border Background="{StaticResource SurfaceSoft}" BorderBrush="{StaticResource GridLine}" BorderThickness="1" CornerRadius="6" Padding="8,2" Margin="0,0,8,0" VerticalAlignment="Center">
+        <TextBlock x:Name="SshLocalRootChip" FontFamily="Consolas, Microsoft YaHei UI" FontSize="11.5" Foreground="{StaticResource AccentText}" MaxWidth="360" TextTrimming="CharacterEllipsis"/>
+       </Border>
+       <TextBlock x:Name="SshLocalSummaryText" FontSize="12" Foreground="{StaticResource Muted}" VerticalAlignment="Center"/>
+      </WrapPanel>
+     </DockPanel>
+
+     <DataGrid x:Name="SshLocalGrid" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" CanUserDeleteRows="False" CanUserSortColumns="False" CanUserResizeRows="False" SelectionMode="Single" HeadersVisibility="Column" GridLinesVisibility="Horizontal" HorizontalGridLinesBrush="{StaticResource GridLine}" Background="White" BorderThickness="0" RowHeight="29" ColumnHeaderStyle="{StaticResource JumpColumnHeader}" RowStyle="{StaticResource WorkbenchGridRow}" CellStyle="{StaticResource WorkbenchGridCell}" ScrollViewer.HorizontalScrollBarVisibility="Disabled" MouseDoubleClick="SshLocalGridDoubleClick" AutomationProperties.Name="本地 Logs 目录与文件列表">
+      <DataGrid.Columns>
+       <DataGridTemplateColumn Header="名称（文件夹 / 独立日志）" Width="*">
+        <DataGridTemplateColumn.CellTemplate>
+         <DataTemplate>
+          <DockPanel Margin="{Binding NamePadding}">
+           <Button DockPanel.Dock="Left" Content="{Binding ChevronText}" Visibility="{Binding ChevronVisibility}" Tag="{Binding}" Click="ToggleLocalFolderRow" Width="20" Height="20" Padding="0" Margin="0,0,4,0" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" FontSize="11" Foreground="{StaticResource Muted}" ToolTip="展开或折叠目录内单文件"/>
+           <Border DockPanel.Dock="Right" Visibility="{Binding NewBadgeVisibility}" Background="{StaticResource Accent}" CornerRadius="8" Padding="6,1" Margin="6,0,2,0" VerticalAlignment="Center">
+            <TextBlock Text="最新" FontSize="10" FontWeight="SemiBold" Foreground="White"/>
+           </Border>
+           <TextBlock Text="{Binding Name}" ToolTip="{Binding FullPath}" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12.5" FontWeight="{Binding NameWeight}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+          </DockPanel>
+         </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+       </DataGridTemplateColumn>
+       <DataGridTemplateColumn Width="88"><DataGridTemplateColumn.Header><TextBlock Text="类型" Foreground="{StaticResource Muted}" HorizontalAlignment="Center"/></DataGridTemplateColumn.Header>
+        <DataGridTemplateColumn.CellTemplate>
+         <DataTemplate>
+          <Border CornerRadius="6" Background="{Binding KindBg}" Padding="7,1" HorizontalAlignment="Center" VerticalAlignment="Center">
+           <TextBlock Text="{Binding Kind}" FontSize="11" Foreground="{Binding KindFg}"/>
+          </Border>
+         </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+       </DataGridTemplateColumn>
+       <DataGridTemplateColumn Width="136"><DataGridTemplateColumn.Header><TextBlock Text="日志数 / 大小" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" Padding="0,0,4,0"/></DataGridTemplateColumn.Header>
+        <DataGridTemplateColumn.CellTemplate>
+         <DataTemplate>
+          <TextBlock Text="{Binding SizeSummary}" FontFamily="Consolas, Microsoft YaHei UI" FontSize="12" Foreground="{StaticResource Muted}" TextAlignment="Right" Padding="0,0,8,0" VerticalAlignment="Center"/>
+         </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+       </DataGridTemplateColumn>
+       <DataGridTemplateColumn Header="修改时间" Width="136">
+        <DataGridTemplateColumn.CellTemplate>
+         <DataTemplate>
+          <TextBlock Text="{Binding ModifiedText}" FontFamily="Consolas" FontSize="12" Foreground="{StaticResource Muted}" Padding="4,0" VerticalAlignment="Center"/>
+         </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+       </DataGridTemplateColumn>
+       <DataGridTemplateColumn Width="154"><DataGridTemplateColumn.Header><TextBlock Text="快捷操作" Foreground="{StaticResource Muted}" HorizontalAlignment="Right" Padding="0,0,4,0"/></DataGridTemplateColumn.Header>
+        <DataGridTemplateColumn.CellTemplate>
+         <DataTemplate>
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" VerticalAlignment="Center">
+           <Button Style="{StaticResource SoftButton}" Height="23" Padding="8,0" FontSize="11.5" Margin="0,0,4,0" Tag="{Binding}" Click="OpenLocalLogButtonClick">
+            <TextBlock Text="{Binding ActionText}" Foreground="{StaticResource AccentText}" VerticalAlignment="Center"/>
+           </Button>
+           <Button Content="位置" Height="23" Padding="7,0" FontSize="11.5" Margin="0" Visibility="{Binding LocateVisibility}" Tag="{Binding}" Click="LocateLocalLogButtonClick" ToolTip="在资源管理器中定位"/>
+          </StackPanel>
+         </DataTemplate>
+        </DataGridTemplateColumn.CellTemplate>
+       </DataGridTemplateColumn>
       </DataGrid.Columns>
      </DataGrid>
     </DockPanel>

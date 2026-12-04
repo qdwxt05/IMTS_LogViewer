@@ -13,7 +13,7 @@ public partial class MainWindow {
     static readonly JsonSerializerOptions ConfigJson=new(){WriteIndented=true,PropertyNamingPolicy=JsonNamingPolicy.CamelCase};
     sealed record SavedSignal(string Key,string? Color,bool Shown);
     sealed record SavedPanel(string Name,bool Expanded,SavedSignal[] Channels,string? Group=null);
-    sealed record DisplayConfig(int Version,SavedPanel[] Panels,int Target,bool EventsRight,double SidebarWidth,double DirectoryRatio,double RightSize,double BottomSize,bool Seeded);
+    sealed record DisplayConfig(int Version,SavedPanel[] Panels,int Target,bool EventsRight,double SidebarWidth,double DirectoryRatio,double RightSize,double BottomSize,bool Seeded,string? SshAddress=null,string? SshRemoteRoot=null,string? SshLocalRoot=null,int? SshThreads=null);
     static string? ValidColor(string? value)=>value is not null&&Regex.IsMatch(value,"^#[0-9a-fA-F]{6}$")?value:null;
     DisplayConfig CaptureConfiguration(){
         var total=DirectoryRow.ActualHeight+MonitorRow.ActualHeight;
@@ -22,7 +22,7 @@ public partial class MainWindow {
         bool right=eventsRight;
         return new(2,panels.Select(p=>new SavedPanel(p.Name,expanded.GetValueOrDefault(p,true),p.Items.Select(i=>new SavedSignal(i.Signal.Key,i.CustomColor,i.Shown)).ToArray(),p.Group)).ToArray(),
             Math.Max(0,PanelPicker.SelectedIndex),right,SidebarColumn.Width.Value,ratio,
-            right&&!eventsCollapsed?Math.Max(160,RightPane.Width.Value):rightSize,!right&&!eventsCollapsed?Math.Max(90,BottomPane.Height.Value):bottomSize,seeded);
+            right&&!eventsCollapsed?Math.Max(160,RightPane.Width.Value):rightSize,!right&&!eventsCollapsed?Math.Max(90,BottomPane.Height.Value):bottomSize,seeded,SshAddressBox?.Text?.Trim(),SshRemoteBox?.Text?.Trim(),sshSavedLocalRoot,SshThreadsPicker?.SelectedItem is int t?t:null);
     }
     void LoadInitialConfiguration(){
         if(configPath is not null&&File.Exists(configPath))try{var (state,ignored)=ReadConfiguration(configPath);ApplyConfiguration(state);if(ignored>0)Status.Text=$"配置中有 {ignored} 项无法映射。";}
@@ -102,7 +102,7 @@ public partial class MainWindow {
             if(directoryExpandedHeight.HasValue)directoryExpandedHeight=configuredHeight;else DirectoryRow.Height=configuredHeight;
             MonitorRow.Height=new(1-ratio,GridUnitType.Star);
             rightSize=Math.Clamp(state.RightSize,160,650);bottomSize=Math.Clamp(state.BottomSize,90,450);
-            eventsRight=state.EventsRight;PositionEvents();
+            eventsRight=state.EventsRight;PositionEvents();ApplySshConfiguration(state.SshAddress,state.SshRemoteRoot,state.SshLocalRoot,state.SshThreads);
             FilterDirectory();RebuildMonitor();Render();
         }finally{mutating=false;}
     }

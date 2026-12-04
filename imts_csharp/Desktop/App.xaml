@@ -446,6 +446,51 @@
    </Setter>
   </Style>
 
+  <!-- 圆角现代 PasswordBox（与 TextBox 风格一致） -->
+  <Style TargetType="PasswordBox">
+   <Setter Property="BorderBrush" Value="{StaticResource Border}"/>
+   <Setter Property="Background" Value="White"/>
+   <Setter Property="Foreground" Value="{StaticResource Ink}"/>
+   <Setter Property="CaretBrush" Value="{StaticResource Accent}"/>
+   <Setter Property="SelectionBrush" Value="{StaticResource AccentSoft}"/>
+   <Setter Property="VerticalContentAlignment" Value="Center"/>
+   <Setter Property="PasswordChar" Value="●"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="PasswordBox">
+      <Border x:Name="InputFrame" CornerRadius="6" Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="1" SnapsToDevicePixels="True">
+       <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Stretch" Focusable="False" HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="InputFrame" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+       <Trigger Property="IsKeyboardFocused" Value="True"><Setter TargetName="InputFrame" Property="BorderBrush" Value="{StaticResource Accent}"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="InputFrame" Property="Opacity" Value="0.5"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+
+  <!-- 细圆角青绿进度条 -->
+  <Style x:Key="SshProgressBarStyle" TargetType="ProgressBar">
+   <Setter Property="Height" Value="7"/>
+   <Setter Property="Background" Value="{StaticResource GridLine}"/>
+   <Setter Property="Foreground" Value="{StaticResource Accent}"/>
+   <Setter Property="BorderThickness" Value="0"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="ProgressBar">
+      <Grid x:Name="TemplateRoot" SnapsToDevicePixels="True">
+       <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="3.5"/>
+       <Decorator x:Name="PART_Indicator" HorizontalAlignment="Left">
+        <Border Background="{TemplateBinding Foreground}" CornerRadius="3.5"/>
+       </Decorator>
+      </Grid>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+
   <!-- 极简青绿线条 DatePicker 与 Calendar -->
   <Style x:Key="WorkbenchCalendar" TargetType="Calendar">
    <Setter Property="FontFamily" Value="Microsoft YaHei UI, Segoe UI"/>
@@ -587,6 +632,30 @@
        <Trigger Property="IsMouseOver" Value="True">
         <Setter TargetName="Frame" Property="Background" Value="{StaticResource AccentSoftHover}"/>
         <Setter TargetName="Frame" Property="BorderBrush" Value="{StaticResource Accent}"/>
+       </Trigger>
+       <Trigger Property="IsPressed" Value="True"><Setter TargetName="Frame" Property="Opacity" Value="0.8"/></Trigger>
+       <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value="0.44"/></Trigger>
+      </ControlTemplate.Triggers>
+     </ControlTemplate>
+    </Setter.Value>
+   </Setter>
+  </Style>
+
+  <Style x:Key="DangerSoftButton" TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+   <Setter Property="Background" Value="#FDEEEE"/>
+   <Setter Property="Foreground" Value="#B83A3A"/>
+   <Setter Property="BorderBrush" Value="#F1CACA"/>
+   <Setter Property="FontWeight" Value="Medium"/>
+   <Setter Property="Template">
+    <Setter.Value>
+     <ControlTemplate TargetType="Button">
+      <Border x:Name="Frame" CornerRadius="6" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}" Background="{TemplateBinding Background}" Padding="{TemplateBinding Padding}" SnapsToDevicePixels="True">
+       <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+      </Border>
+      <ControlTemplate.Triggers>
+       <Trigger Property="IsMouseOver" Value="True">
+        <Setter TargetName="Frame" Property="Background" Value="#FBE0E0"/>
+        <Setter TargetName="Frame" Property="BorderBrush" Value="#B83A3A"/>
        </Trigger>
        <Trigger Property="IsPressed" Value="True"><Setter TargetName="Frame" Property="Opacity" Value="0.8"/></Trigger>
        <Trigger Property="IsEnabled" Value="False"><Setter TargetName="Frame" Property="Opacity" Value="0.44"/></Trigger>

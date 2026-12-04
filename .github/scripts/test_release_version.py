@@ -156,6 +156,29 @@ class ReleaseRules(unittest.TestCase):
         py_notes = r.release_notes([Path('IMTS_LogViewer_Py_V2.1.2.zip'), Path(r.SSH_ASSET_NAME)], 'Py')
         self.assertIn('Python', py_notes)
         self.assertNotIn(r.CS_MANIFEST_NAME, py_notes)
+        cs_v210_notes = r.release_notes([Path('IMTS_LogViewer.zip')], 'CS')
+        self.assertIn('IMTS_LogViewer.zip', cs_v210_notes)
+        self.assertIn('已内置 SSH', cs_v210_notes)
+        self.assertIn(r.CS_MANIFEST_NAME, cs_v210_notes)
+        self.assertNotIn(r.SSH_ASSET_NAME, cs_v210_notes)
+
+    def test_cs_v210_omits_standalone_ssh_downloader_while_py_keeps_it(self):
+        self.assertTrue(r.includes_ssh_downloader('CS', '2.0.12'))
+        self.assertFalse(r.includes_ssh_downloader('CS', '2.1.0'))
+        self.assertTrue(r.includes_ssh_downloader('Py', '2.1.2'))
+        self.assertTrue(r.includes_ssh_downloader('Py', '3.0.0'))
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            source = folder / 'source.md'
+            text = '## V2.1.0｜内置 SSH 下载\n\n- 已内置 SSH 下载器\n'
+            source.write_text(text, encoding='utf-8')
+            (folder / r.analyzer_name('CS', '2.1.0')).write_bytes(b'zip')
+            with patch.dict(r.CHANGELOG_SOURCES, CS=source), patch.object(r, 'run', return_value='a' * 40), \
+                 patch.object(r, 'gh') as gh_call, patch.object(r, 'extract_ssh') as extract, patch.object(r, 'publish') as publish:
+                r.finish('CS', '2.1.0', folder, 'owner/repo', 'a' * 40, False)
+            gh_call.assert_not_called()
+            extract.assert_not_called()
+            self.assertEqual([f.name for f in publish.call_args.args[3]], [r.analyzer_name('CS', '2.1.0')])
 
     def test_publish_marks_csharp_latest_and_python_not_latest(self):
         for prefix, expected in [('CS', '--latest=true'), ('Py', '--latest=false')]:

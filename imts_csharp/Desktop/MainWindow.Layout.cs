@@ -39,15 +39,17 @@ public partial class MainWindow {
         public string Group=>Piece.Group;
     }
     void Navigate(object s,RoutedEventArgs e){
-        if(OverviewPage is null||TrendPage is null||GroupPage is null)return;
-        bool overview=OverviewNav.IsChecked==true,group=Inspecting;
+        if(OverviewPage is null||TrendPage is null||GroupPage is null||SshPage is null)return;
+        bool overview=OverviewNav.IsChecked==true,group=Inspecting,ssh=SshNav?.IsChecked==true;
         ClearEvents();
-        AnalysisPage.Visibility=overview?Visibility.Collapsed:Visibility.Visible;
-        TrendPage.Visibility=overview||group?Visibility.Collapsed:Visibility.Visible;
+        AnalysisPage.Visibility=overview||ssh?Visibility.Collapsed:Visibility.Visible;
+        TrendPage.Visibility=overview||group||ssh?Visibility.Collapsed:Visibility.Visible;
         GroupPage.Visibility=group?Visibility.Visible:Visibility.Collapsed;
         OverviewPage.Visibility=overview?Visibility.Visible:Visibility.Collapsed;
+        SshPage.Visibility=ssh?Visibility.Visible:Visibility.Collapsed;
         UpdateTrendButtons();
         if(group)_=LoadInspection();else if(inspectionRead is not null)CancelInspection();
+        if(ssh)_=RefreshLocalLogsAsync();
     }
     void SetOverview(LogCatalog data){Segments.ItemsSource=data.Pieces.Select(p=>new SegmentRow(p)).ToArray();Diagnostics.ItemsSource=data.Issues;OverviewSummary.Text=$"{data.FileCount} 个日志文件 · {data.Pieces.Count(p=>p.Valid)} 个有效片段 · {data.Pieces.Where(p=>p.Valid).Sum(p=>(long)p.Count):N0} 个有效样本 · {data.Issues.Count} 条诊断";}
     void OpenSegment(object s,MouseButtonEventArgs e){

@@ -58,9 +58,10 @@ public partial class MainWindow:Window {
         DesktopEntry.Mark("XAML_BEGIN");InitializeComponent();DesktopEntry.Mark("XAML_END");PanelPicker.ItemsSource=panels;
         PanelPicker.SelectedIndex=0;foreach(var p in panels)Attach(p);
         InitializeInspection();
+        InitializeSsh();
         // Radio groups are per window, including while WPF is attaching templates.
         var scope=Guid.NewGuid().ToString("N");
-        TrendNav.GroupName=GroupNav.GroupName=OverviewNav.GroupName=$"Page-{scope}";
+        TrendNav.GroupName=GroupNav.GroupName=OverviewNav.GroupName=SshNav.GroupName=$"Page-{scope}";
         Ruler1Selector.GroupName=Ruler2Selector.GroupName=$"TrendRuler-{scope}";
         InspectionRuler1.GroupName=InspectionRuler2.GroupName=$"InspectionRulers-{scope}";
         TrendNav.IsChecked=Ruler1Selector.IsChecked=InspectionRuler1.IsChecked=true;
@@ -73,7 +74,8 @@ public partial class MainWindow:Window {
         InspectionPlot.RulerRequested+=n=>(n==1?InspectionRuler1:InspectionRuler2).IsChecked=true;
         PreviewKeyDown+=(_,e)=>{
             if(e.Key!=Key.F||Keyboard.Modifiers!=ModifierKeys.Control||OverviewNav.IsChecked==true)return;
-            if(Inspecting){var picker=InspectionDeviceRow.IsVisible?InspectionChartPicker:InspectionPicker;picker.Focus();picker.IsDropDownOpen=true;}
+            if(SshNav.IsChecked==true){SshLocalFilterBox.Focus();SshLocalFilterBox.SelectAll();}
+            else if(Inspecting){var picker=InspectionDeviceRow.IsVisible?InspectionChartPicker:InspectionPicker;picker.Focus();picker.IsDropDownOpen=true;}
             else{if(directoryExpandedHeight.HasValue)ToggleDirectory(this,new());SearchBox.Focus();SearchBox.SelectAll();}
             e.Handled=true;
         };
@@ -82,7 +84,13 @@ public partial class MainWindow:Window {
         RebuildMonitor();Render();
         UpdateButton.ToolTip=$"当前版本 V{CurrentAppVersion()} · 点击检查 GitHub 最新版本";
         Loaded+=(_,_)=>StartSilentUpdateCheck();
-        Closing+=(_,_)=>{SaveConfiguration();pending?.Cancel();CancelInspection();updateCheckCts?.Cancel();updateCheckCts?.Dispose();};
+        Closing+=(_,e)=>{
+            if(sshRunning&&!WorkbenchDialog.Confirm(this,"SSH 正在下载","当前有 SSH 日志下载任务正在进行，关闭窗口会取消未完成文件。确定关闭？","停止并关闭")){
+                e.Cancel=true;
+                return;
+            }
+            SaveConfiguration();pending?.Cancel();CancelInspection();sshCts?.Cancel();sshCts?.Dispose();sshTickTimer?.Stop();updateCheckCts?.Cancel();updateCheckCts?.Dispose();
+        };
     }
     static string CurrentAppVersion(){
         var asm=typeof(MainWindow).Assembly;
@@ -121,6 +129,10 @@ public partial class MainWindow:Window {
         }
     }
     void CheckUpdates(object s,RoutedEventArgs e){
+        if(sshRunning){
+            MessageBox.Show(this,"当前正在执行 SSH 日志下载，请等待下载完成或取消后再检查更新。","检查更新",MessageBoxButton.OK,MessageBoxImage.Information);
+            return;
+        }
         var prefetched=latestUpdate is {HasUpdate:true}?latestUpdate:null;
         var dialog=new UpdateDialog(this,CurrentAppVersion(),prefetched,ApplyUpdateHint,SaveConfiguration);
         dialog.ShowDialog();
@@ -131,8 +143,14 @@ public partial class MainWindow:Window {
         inspectionRange?.SetPinRulers(pinned);
     }
     internal Task LoadStartupInput(string input)=>Load(input);
-    async void OpenFolder(object s,RoutedEventArgs e){var d=new OpenFolderDialog{Title="请选择一个控制器的日志目录"};if(d.ShowDialog(this)==true)await Load(d.FolderName);}
-    async void OpenFile(object s,RoutedEventArgs e){var d=new OpenFileDialog{Title="打开单个日志",Filter="日志文件|rec_*.txt;log_*.txt|所有文件|*.*"};if(d.ShowDialog(this)==true)await Load(d.FileName);}
+    async void OpenFolder(object s,RoutedEventArgs e){
+        var d=new OpenFolderDialog{Title="请选择一个控制器的日志目录",InitialDirectory=GetOpenLogsInitialDirectory()};
+        if(d.ShowDialog(this)==true){if(SshNav.IsChecked==true)TrendNav.IsChecked=true;await Load(d.FolderName);}
+    }
+    async void OpenFile(object s,RoutedEventArgs e){
+        var d=new OpenFileDialog{Title="打开单个日志",Filter="日志文件|rec_*.txt;log_*.txt|所有文件|*.*",InitialDirectory=GetOpenLogsInitialDirectory()};
+        if(d.ShowDialog(this)==true){if(SshNav.IsChecked==true)TrendNav.IsChecked=true;await Load(d.FileName);}
+    }
     async void DropLog(object s,DragEventArgs e){if(!e.Data.GetDataPresent(DataFormats.FileDrop))return;if(e.Data.GetData(DataFormats.FileDrop) is string[]{Length:1} input)await Load(input[0]);else Status.Text="每次请拖入一个目录或一个日志文件。";}
     bool updatingPeriod;
     async void PeriodKey(object s,KeyEventArgs e){if(e.Key!=Key.Enter||path is null)return;e.Handled=true;await ApplyPeriod(PeriodInput.Text);}

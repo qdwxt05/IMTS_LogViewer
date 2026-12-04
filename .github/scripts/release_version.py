@@ -28,6 +28,7 @@ SSH_ASSET_NAME = 'SSHLogDownloader-win-x64.exe'
 SSH_DIGEST = 'sha256:dd578292a68d325d826d8c417609af2363733c0f0d255cec16a896e9b72210f6'
 CS_ASSET_NAME = 'IMTS_LogViewer.zip'
 CS_MANIFEST_NAME = 'latest-cs.json'
+CS_EMBEDDED_SSH_MIN_VERSION = (2, 1, 0)
 EDITION_LABEL = {'CS': 'C# .NET 8', 'Py': 'Python'}
 # Only the C# edition carries GitHub's "Latest" badge; Python releases are always marked
 # non-latest so a later Python publication can never steal the badge from C#.
@@ -101,6 +102,12 @@ def manifest_name(prefix):
     return CS_MANIFEST_NAME if prefix == 'CS' else None
 
 
+def includes_ssh_downloader(prefix, version):
+    if prefix not in EDITION_LABEL:
+        raise ValueError('Invalid edition prefix')
+    return prefix != 'CS' or version_parts(version) < CS_EMBEDDED_SSH_MIN_VERSION
+
+
 def write_manifest(path, tag, version, analyzer_file, notes):
     payload = {
         'version': version,
@@ -144,6 +151,7 @@ def build(prefix, version, out):
         desk = ROOT / 'imts_csharp' / 'Desktop'
         run('dotnet', 'run', '-c', 'Release', '--project', 'imts_csharp/Checks', '--', '--time-range')
         run('dotnet', 'run', '-c', 'Release', '--no-build', '--project', 'imts_csharp/Checks', '--', '--raw-names')
+        run('dotnet', 'run', '-c', 'Release', '--no-build', '--project', 'imts_csharp/Checks', '--', '--ssh-downloader')
         run('dotnet', 'publish', str(desk / 'Desktop.csproj'), '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
             '-p:PublishSingleFile=false', '-p:DebugType=none', '-p:DebugSymbols=false', '-o', str(dest))
         for filename in ('Start-Safe.cmd', 'IMTS_HostDiag.cmd'):
@@ -249,10 +257,13 @@ def changelog_range(text, version, previous):
 
 def release_notes(files, prefix, entry=None):
     changes = f'\n{entry}\n' if entry else ''
+    has_ssh = any(f.name == SSH_ASSET_NAME for f in files)
+    pkg_desc = '分析器发布包。' if has_ssh or prefix != 'CS' else '分析器发布包（已内置 SSH 只读日志下载）。'
+    ssh_line = f'- `{SSH_ASSET_NAME}`：独立 SSH 日志下载器，无需解压。\n' if has_ssh else ''
     extra = f'- `{CS_MANIFEST_NAME}`：客户端自动检查更新元数据（含版本号与 SHA-256）。\n' if manifest_name(prefix) else ''
     return (f'IMTS 磁驱日志分析器 · {EDITION_LABEL[prefix]} Windows x64。\n\n'
-            f'- `{files[0].name}`：分析器发布包。\n'
-            f'- `{SSH_ASSET_NAME}`：独立 SSH 日志下载器，无需解压。\n'
+            f'- `{files[0].name}`：{pkg_desc}\n'
+            f'{ssh_line}'
             f'{extra}'
             f'{changes}\n<!-- managed-by-imts-release-workflow -->')
 
@@ -286,9 +297,11 @@ def publish(repo, tag, commit, files, prefix, changelog):
     if any(ref['ref'] == f'refs/tags/{tag}' and ref['object']['sha'] != commit for ref in refs):
         raise ValueError(f'Existing {tag} points to a different commit')
     version = tag.removeprefix(f'{prefix}_V')
-    required = [analyzer_name(prefix, version), SSH_ASSET_NAME]
+    required = [analyzer_name(prefix, version)]
+    if includes_ssh_downloader(prefix, version):
+        required.append(SSH_ASSET_NAME)
     if [f.name for f in files] != required:
-        raise ValueError(f'{tag} requires the analyzer and SSH downloader')
+        raise ValueError(f'{tag} requires exact attachments {required}, got {[f.name for f in files]}')
     previous = previous_published_version(releases, prefix, version)
     entry = changelog_range(changelog, version, previous)
     notes = release_notes(files, prefix, entry)
@@ -383,10 +396,12 @@ def finish(prefix, version, out, repo, commit, verify_only):
     tag = release_title(prefix, version)
     source = ROOT / CHANGELOG_SOURCES[prefix]
     changelog = source.read_text(encoding='utf-8-sig')
-    archive, downloader = out / SSH_ARCHIVE, out / SSH_ASSET_NAME
-    gh('release', 'download', SSH_TAG, '--repo', repo, '--pattern', SSH_ARCHIVE, '--output', str(archive), '--clobber')
-    extract_ssh(archive, downloader, SSH_DIGEST)
-    files = [out / filename, downloader]
+    files = [out / filename]
+    if includes_ssh_downloader(prefix, version):
+        archive, downloader = out / SSH_ARCHIVE, out / SSH_ASSET_NAME
+        gh('release', 'download', SSH_TAG, '--repo', repo, '--pattern', SSH_ARCHIVE, '--output', str(archive), '--clobber')
+        extract_ssh(archive, downloader, SSH_DIGEST)
+        files.append(downloader)
     for f in files:
         print(f'{f.name} {file_digest(f)}')
     if verify_only:
