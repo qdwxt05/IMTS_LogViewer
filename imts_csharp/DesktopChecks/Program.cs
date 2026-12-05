@@ -188,7 +188,7 @@ static class Smoke {
         if(args[0]=="--ssh-workspace"){try{return SshWorkspace();}catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{app.Shutdown();}}
         if(args[0]=="--layout-workspace"){try{return LayoutWorkspace(args.Length>1?args[1]:null);}catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{app.Shutdown();}}
         if(args[0]=="--docs-preview"){try{return DocsPreview();}catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{app.Shutdown();}}
-        if(args[0]=="--docs-demo"){try{return DocsDemo(args[1],args[2],args[3]);}catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{app.Shutdown();}}
+        if(args[0]=="--docs-demo"){try{return DocsDemo(args[1],args[2],args[3],args.Length>4?args[4]:null);}catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{app.Shutdown();}}
         if(args[0]=="--ssh-demo"){try{return SshDemo(args[1],args[2],args[3]);}finally{app.Shutdown();}}
         if(args[0]=="--perf"){try{return Perf(args[1]);}finally{app.Shutdown();}}
         if(args[0]=="--instant-range"){try{return InstantRange();}finally{app.Shutdown();}}
@@ -982,7 +982,7 @@ static class Smoke {
             return 0;
         }finally{w.Close();}
     }
-    static int DocsDemo(string mainPng,string helpPng,string changelogPng){
+    static int DocsDemo(string mainPng,string helpPng,string changelogPng,string? tablePng=null){
         static void SaveVisual(FrameworkElement root,Brush bgBrush,int width,int height,string outPath,int? cropHeight=null){
             var bmp=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
             bmp.Render(root);
@@ -1040,6 +1040,12 @@ static class Smoke {
             int rw=Math.Max(1,(int)Math.Ceiling(root.ActualWidth));
             int rh=Math.Max(1,(int)Math.Ceiling(root.ActualHeight));
             SaveVisual(root,help.Background,rw,rh,helpPng);
+            if(!string.IsNullOrWhiteSpace(tablePng)){
+                var firstTable=help.CurrentDocument?.Blocks.OfType<System.Windows.Documents.Table>().FirstOrDefault();
+                firstTable?.BringIntoView();
+                FlushRender(help);
+                SaveVisual(root,help.Background,rw,rh,tablePng);
+            }
         }finally{help.Close();}
 
         var log=new MarkdownPreviewWindow(null,MarkdownPreviewWindow.BuiltInDoc.Changelog){Width=1020,Height=740};
@@ -1069,8 +1075,12 @@ static class Smoke {
     static int DocsPreview(){
         var main=new MainWindow(null);
         try{
-            Check(main.FindName("ChangelogButton") is Button,"main window exposes ChangelogButton in top-right bar");
-            Check(main.FindName("HelpButton") is Button,"main window exposes HelpButton in top-right bar");
+            var logBtn=main.FindName("ChangelogButton") as Button;
+            var helpBtn=main.FindName("HelpButton") as Button;
+            Check(logBtn is not null,"main window exposes ChangelogButton in top-right bar");
+            Check(helpBtn is not null,"main window exposes HelpButton in top-right bar");
+            var rightPanel=(StackPanel)logBtn!.Parent;
+            Check(rightPanel.Children.IndexOf(logBtn)==0&&rightPanel.Children.IndexOf(helpBtn!)==1,"top-right bar places 更新日志 and 帮助 before 打开文件夹/打开日志");
         }finally{main.Close();}
 
         var helpEmbedded=MarkdownPreviewWindow.ReadEmbeddedDocument("使用说明.md");
@@ -1100,7 +1110,14 @@ static class Smoke {
             Check(preview.CurrentDoc==MarkdownPreviewWindow.BuiltInDoc.Help,"initial doc is Help");
             Check(preview.HeadingCount>=20,$"help headings parsed ({preview.HeadingCount})");
             Check(preview.CurrentDocument is not null,"help FlowDocument created");
-            Check(preview.CurrentDocument!.Blocks.OfType<System.Windows.Documents.Table>().Any(),"help markdown renders GFM tables");
+            Check(preview.CurrentDocument!.TextAlignment==TextAlignment.Left,"FlowDocument left-aligned without justify gaps");
+            var firstTable=preview.CurrentDocument!.Blocks.OfType<System.Windows.Documents.Table>().FirstOrDefault();
+            Check(firstTable is not null,"help markdown renders GFM tables");
+            Check(firstTable!.Columns.Count==3,"first help table has 3 columns");
+            Check(firstTable.Columns[0].Width.IsAbsolute&&firstTable.Columns[0].Width.Value<=210,"compact col 0 uses Pixel width");
+            Check(firstTable.Columns[1].Width.IsAbsolute&&firstTable.Columns[1].Width.Value<=210,"compact col 1 uses Pixel width");
+            Check(firstTable.Columns[0].Width.Value+firstTable.Columns[1].Width.Value<=340,"compact columns respect total cap");
+            Check(firstTable.Columns[2].Width.IsStar,"long description col 2 uses Star width");
             Check(preview.CurrentDocument!.Blocks.OfType<System.Windows.Documents.List>().Any(),"help markdown renders nested lists");
             int helpHits=preview.Search("标尺停靠");
             Check(helpHits>=1&&preview.SearchMatchCount==helpHits,$"help search hits ({helpHits})");
@@ -1113,6 +1130,8 @@ static class Smoke {
             Check(logHits>=1&&preview.SearchMatchCount==logHits,$"changelog search hits ({logHits})");
             int log213Hits=preview.Search("V2.1.3");
             Check(log213Hits>=1&&preview.SearchMatchCount==log213Hits,$"changelog V2.1.3 hits ({log213Hits})");
+            int log214Hits=preview.Search("V2.1.4");
+            Check(log214Hits>=1&&preview.SearchMatchCount==log214Hits,$"changelog V2.1.4 hits ({log214Hits})");
 
             var loadMd=typeof(MarkdownPreviewWindow).GetMethod("LoadMarkdownForPreview",BindingFlags.Instance|BindingFlags.NonPublic)!;
             loadMd.Invoke(preview,["# 未找到 `不存在的文档.md`\n\n未能定位文档。"]);

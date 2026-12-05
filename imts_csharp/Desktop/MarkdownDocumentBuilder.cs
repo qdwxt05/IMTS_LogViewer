@@ -54,6 +54,7 @@ internal static partial class MarkdownDocumentBuilder
         {
             PagePadding = new Thickness(24, 18, 24, 24),
             ColumnWidth = double.PositiveInfinity,
+            TextAlignment = TextAlignment.Left,
             FontFamily = BodyFont,
             FontSize = baseFontSize,
             LineHeight = Math.Round(baseFontSize * 1.62, 1),
@@ -350,14 +351,9 @@ internal static partial class MarkdownDocumentBuilder
             Margin = new Thickness(0, 6, 0, 12)
         };
 
-        var colWeights = EstimateColumnWeights(colCount, headerCells, rows);
-        for (var c = 0; c < colCount; c++)
-        {
-            table.Columns.Add(new TableColumn
-            {
-                Width = new GridLength(colWeights[c], GridUnitType.Star)
-            });
-        }
+        var cellFontSize = Math.Max(11.5, baseFontSize - 0.8);
+        foreach (var colWidth in BuildTableColumns(colCount, headerCells, rows, cellFontSize))
+            table.Columns.Add(new TableColumn { Width = colWidth });
 
         var headerGroup = new TableRowGroup();
         var headerRow = new TableRow { Background = AccentSoftBrush };
@@ -369,7 +365,7 @@ internal static partial class MarkdownDocumentBuilder
                 text,
                 c < alignments.Count ? alignments[c] : TextAlignment.Left,
                 isHeader: true,
-                baseFontSize));
+                cellFontSize));
         }
         plain.AppendLine();
         headerGroup.Rows.Add(headerRow);
@@ -391,7 +387,7 @@ internal static partial class MarkdownDocumentBuilder
                     text,
                     c < alignments.Count ? alignments[c] : TextAlignment.Left,
                     isHeader: false,
-                    baseFontSize));
+                    cellFontSize));
             }
             plain.AppendLine();
             bodyGroup.Rows.Add(row);
@@ -401,41 +397,105 @@ internal static partial class MarkdownDocumentBuilder
         return i;
     }
 
-    static TableCell CreateTableCell(string text, TextAlignment align, bool isHeader, double baseFontSize)
+    static TableCell CreateTableCell(string text, TextAlignment align, bool isHeader, double cellFontSize)
     {
         var para = new Paragraph
         {
             Margin = new Thickness(0),
             TextAlignment = align,
             FontWeight = isHeader ? FontWeights.SemiBold : FontWeights.Normal,
-            FontSize = Math.Max(11.5, baseFontSize - 0.5),
-            LineHeight = Math.Round(baseFontSize * 1.48, 1),
+            FontSize = cellFontSize,
+            LineHeight = Math.Round(cellFontSize * 1.42, 1),
+            LineStackingStrategy = LineStackingStrategy.BlockLineHeight,
             Foreground = InkBrush
         };
-        AppendInlines(para.Inlines, text, Math.Max(11.5, baseFontSize - 0.5));
+        AppendInlines(para.Inlines, text, cellFontSize);
         return new TableCell(para)
         {
             BorderBrush = GridLineBrush,
             BorderThickness = new Thickness(0.5),
-            Padding = new Thickness(8, 5, 8, 5)
+            Padding = new Thickness(8, 4, 8, 4)
         };
     }
 
-    static double[] EstimateColumnWeights(int colCount, List<string> header, List<List<string>> rows)
+    static GridLength[] BuildTableColumns(int colCount, List<string> header, List<List<string>> rows, double cellFontSize)
     {
-        var maxLens = new double[colCount];
-        for (var c = 0; c < colCount; c++)
-            maxLens[c] = c < header.Count ? Math.Max(4, VisibleWidthScore(header[c])) : 4;
+        var maxScores = new double[colCount];
+        var p85Scores = new double[colCount];
 
-        foreach (var row in rows)
+        for (var c = 0; c < colCount; c++)
         {
-            for (var c = 0; c < colCount && c < row.Count; c++)
-                maxLens[c] = Math.Max(maxLens[c], VisibleWidthScore(row[c]));
+            var scores = new List<double>();
+            if (c < header.Count)
+            {
+                var hs = VisibleWidthScore(header[c]);
+                if (hs > 0) scores.Add(hs);
+            }
+            foreach (var row in rows)
+            {
+                if (c >= row.Count) continue;
+                var s = VisibleWidthScore(row[c]);
+                if (s > 0) scores.Add(s);
+            }
+            if (scores.Count == 0)
+            {
+                maxScores[c] = 4;
+                p85Scores[c] = 4;
+                continue;
+            }
+            scores.Sort();
+            maxScores[c] = scores[^1];
+            var p85Idx = Math.Clamp((int)Math.Floor((scores.Count - 1) * 0.85), 0, scores.Count - 1);
+            p85Scores[c] = scores[p85Idx];
         }
 
+        var overallMax = maxScores.Max();
+        var longestCol = Array.IndexOf(maxScores, overallMax);
+        var isCompact = new bool[colCount];
         for (var c = 0; c < colCount; c++)
-            maxLens[c] = Math.Clamp(Math.Sqrt(maxLens[c]) * 10.0, 14.0, 62.0);
-        return maxLens;
+        {
+            if (c == longestCol) continue;
+            if (maxScores[c] <= 28.0 && (overallMax >= maxScores[c] * 1.6 || overallMax >= 36.0))
+                isCompact[c] = true;
+        }
+
+        if (isCompact.All(x => x))
+            isCompact[longestCol] = false;
+
+        var compactPx = new double[colCount];
+        double totalCompactPx = 0;
+        for (var c = 0; c < colCount; c++)
+        {
+            if (!isCompact[c]) continue;
+            var px = Math.Clamp(Math.Ceiling(maxScores[c] * (cellFontSize * 0.56) + 24.0), 64.0, 210.0);
+            compactPx[c] = px;
+            totalCompactPx += px;
+        }
+
+        if (totalCompactPx > 340.0)
+        {
+            var scale = 340.0 / totalCompactPx;
+            for (var c = 0; c < colCount; c++)
+            {
+                if (!isCompact[c]) continue;
+                compactPx[c] = Math.Max(56.0, Math.Floor(compactPx[c] * scale));
+            }
+        }
+
+        var result = new GridLength[colCount];
+        for (var c = 0; c < colCount; c++)
+        {
+            if (isCompact[c])
+            {
+                result[c] = new GridLength(compactPx[c], GridUnitType.Pixel);
+            }
+            else
+            {
+                var weight = Math.Max(12.0, Math.Max(p85Scores[c], maxScores[c] * 0.65));
+                result[c] = new GridLength(weight, GridUnitType.Star);
+            }
+        }
+        return result;
     }
 
     static int VisibleWidthScore(string text)
@@ -630,7 +690,7 @@ internal static partial class MarkdownDocumentBuilder
                 {
                     FlushBuffer();
                     var code = text[(i + 1)..end];
-                    inlines.Add(new Run($" {code} ")
+                    inlines.Add(new Run($"\u2009{code}\u2009")
                     {
                         FontFamily = MonoFont,
                         FontSize = baseFontSize > 0 ? Math.Max(11.0, baseFontSize - 0.8) : 12.2,
