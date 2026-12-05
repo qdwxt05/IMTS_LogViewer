@@ -403,6 +403,204 @@ class ReleaseRules(unittest.TestCase):
                 names = set(z.namelist())
                 self.assertEqual(names, {'IMTS_日志分析软件_V2.1.2.exe', '更新日志.md'})
 
+    def test_archive_tags_names_and_legacy_dedup(self):
+        self.assertEqual(r.archive_tag('CS'), 'csharp-release-archive')
+        self.assertEqual(r.archive_tag('Py'), 'python-release-archive')
+        self.assertEqual(r.archive_asset_name('CS', '2.1.1'), 'IMTS_LogViewer_CS_V2.1.1.zip')
+        self.assertEqual(r.archive_asset_name('Py', '2.1.3'), 'IMTS_LogViewer_Py_V2.1.3.zip')
+        cs_assets = [
+            {'name': 'IMTS-CS-V1.0.8.zip', 'state': 'uploaded'},
+            {'name': 'IMTS_LogViewer_CS_V2.0.7.zip', 'state': 'uploaded'},
+            {'name': 'IMTS_LogViewer_CS_V2.1.1.zip', 'state': 'starter'},
+            {'name': 'IMTS-Probe.zip', 'state': 'uploaded'},
+        ]
+        self.assertEqual(r.archived_versions(cs_assets, 'CS'), {'1.0.8', '2.0.7'})
+        py_assets = [
+            {'name': 'IMTS-Py-V2.1.1.zip', 'state': 'uploaded'},
+            {'name': 'IMTS_LogViewer_Py_V2.1.3.zip', 'state': 'uploaded'},
+        ]
+        self.assertEqual(r.archived_versions(py_assets, 'Py'), {'2.1.1', '2.1.3'})
+
+    def test_skipped_versions_plan_uses_latest_commit_and_detects_missing_commits(self):
+        releases = [
+            {'tag_name': 'CS_V2.1.0', 'draft': False, 'prerelease': False},
+            {'tag_name': 'CS_V2.1.2', 'draft': False, 'prerelease': False},
+            {'tag_name': 'csharp-release-archive', 'draft': False, 'prerelease': False, 'id': 77},
+        ]
+        archive_assets = [
+            {'name': 'IMTS_LogViewer_CS_V2.0.7.zip', 'state': 'uploaded'},
+        ]
+        changelog = (
+            '## V2.1.3\n- 本版\n\n'
+            '## V2.1.2\n- 上版\n\n'
+            '## V2.1.1\n- 有提交的跳过版\n\n'
+            '## V2.1.0\n- 旧版\n'
+        )
+        # 场景1：发布 2.1.3 时，上一版是 2.1.2，区间为空，不会误抓更早版本
+        with patch.object(r, 'git_versions_between', return_value={}):
+            prev, buildable, missing = r.skipped_versions_plan(
+                releases, archive_assets, 'main/csharp-net8', 'c' * 40, '2.1.3', changelog)
+        self.assertEqual(prev, '2.1.2')
+        self.assertEqual(buildable, [])
+        self.assertEqual(missing, [])
+
+        # 场景2：发布 2.1.2 时，上一版是 2.1.0，中间跳过 2.1.1（有 Git 提交）与 2.1.11（仅在日志无提交）
+        changelog2 = (
+            '## V2.1.2\n- 本版\n\n'
+            '## V2.1.1\n- Git 存在\n\n'
+            '## V2.1.0\n- 旧版\n'
+        )
+        with patch.object(r, 'git_versions_between', return_value={'2.1.1': '5826818' + '0' * 33}):
+            prev, buildable, missing = r.skipped_versions_plan(
+                releases, archive_assets, 'main/csharp-net8', '1fa0921' + '0' * 33, '2.1.2', changelog2)
+        self.assertEqual(prev, '2.1.0')
+        self.assertEqual(buildable, [('2.1.1', '5826818' + '0' * 33)])
+        self.assertEqual(missing, [])
+
+        # 已在归档里出现则不再重复归档
+        archive_with_211 = [*archive_assets, {'name': 'IMTS_LogViewer_CS_V2.1.1.zip', 'state': 'uploaded'}]
+        with patch.object(r, 'git_versions_between', return_value={'2.1.1': '5826818' + '0' * 33}):
+            prev, buildable, missing = r.skipped_versions_plan(
+                releases, archive_with_211, 'main/csharp-net8', '1fa0921' + '0' * 33, '2.1.2', changelog2)
+        self.assertEqual(buildable, [])
+        self.assertEqual(missing, [])
+
+        # 仅在日志里出现、无 Git 提交时归入 missing_commits
+        changelog3 = '## V2.1.4\n- 本版\n\n## V2.1.3\n- 纯本机版\n\n## V2.1.2\n- 上版\n'
+        with patch.object(r, 'git_versions_between', return_value={}):
+            prev, buildable, missing = r.skipped_versions_plan(
+                releases, archive_assets, 'main/csharp-net8', 'd' * 40, '2.1.4', changelog3)
+        self.assertEqual(prev, '2.1.2')
+        self.assertEqual(buildable, [])
+        self.assertEqual(missing, ['2.1.3'])
+
+    def test_git_versions_between_picks_latest_commit_for_skipped_version(self):
+        # 模拟 2.1.0 -> 2.1.1 (c1) -> 2.1.1 fix (c1_fix, 未改版本文件) -> 2.1.2 (c2) -> HEAD (c3, 未改版本文件)
+        c0, c1, c1_fix, c2, c3 = ('0' * 40, '1' * 40, '9' * 40, '2' * 40, '3' * 40)
+        versions = {c0: '2.1.0', c1: '2.1.1', c1_fix: '2.1.1', c2: '2.1.2', c3: '2.1.2'}
+
+        def fake_run(*args, capture=False, cwd=None):
+            if args[:3] == ('git', 'log', '--first-parent'):
+                return f'{c2}\n{c1}\n{c0}\n'
+            if args[:2] == ('git', 'rev-parse') and args[2] == f'{c2}^1':
+                return c1_fix + '\n'
+            raise AssertionError(f'Unexpected command: {args}')
+
+        with patch.object(r, 'run', side_effect=fake_run), \
+             patch.object(r, 'read_version_at_commit', side_effect=lambda b, sha: versions.get(sha)):
+            found = r.git_versions_between('main/csharp-net8', c3, '2.1.2', '2.1.0')
+        self.assertEqual(found, {'2.1.1': c1_fix})
+
+    def test_upload_to_archive_never_overwrites_and_verifies_digest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            zip_file = Path(tmp) / 'IMTS_LogViewer_CS_V2.1.1.zip'
+            zip_file.write_bytes(b'archive-payload')
+            archive_rec = {'id': 88, 'tag_name': 'csharp-release-archive', 'draft': False}
+            uploaded = {'name': zip_file.name, 'state': 'uploaded',
+                        'size': zip_file.stat().st_size, 'digest': r.file_digest(zip_file)}
+
+            # 1) 尚未存在时上传，不带 --clobber，不 edit release，上传后回读校验
+            with patch.object(r, 'verify_repo'), \
+                 patch.object(r, 'releases_for_tag', return_value=[archive_rec]), \
+                 patch.object(r, 'release_assets', side_effect=[[], [uploaded]]), \
+                 patch.object(r, 'gh') as mutate:
+                changed = r.upload_to_archive('owner/repo', 'CS', '2.1.1', zip_file)
+            self.assertTrue(changed)
+            self.assertEqual(len(mutate.call_args_list), 1)
+            self.assertEqual(mutate.call_args.args[:3], ('release', 'upload', 'csharp-release-archive'))
+            self.assertNotIn('--clobber', mutate.call_args.args)
+
+            # 2) 已存在（即使旧命名）时直接跳过不上传
+            legacy = {'name': 'IMTS-CS-V2.1.1.zip', 'state': 'uploaded', 'size': 1, 'digest': 'sha256:00'}
+            with patch.object(r, 'verify_repo'), \
+                 patch.object(r, 'releases_for_tag', return_value=[archive_rec]), \
+                 patch.object(r, 'release_assets', return_value=[legacy]), \
+                 patch.object(r, 'gh') as mutate:
+                changed = r.upload_to_archive('owner/repo', 'CS', '2.1.1', zip_file)
+            self.assertFalse(changed)
+            mutate.assert_not_called()
+
+    def test_build_archive_mode_uses_versioned_zip_and_root_folder(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            desk = root / 'imts_csharp' / 'Desktop'
+            desk.mkdir(parents=True)
+            (desk / 'Start-Safe.cmd').write_text('@echo off\n', encoding='utf-8')
+            (desk / 'IMTS_HostDiag.cmd').write_text('@echo off\n', encoding='utf-8')
+            (root / 'imts_csharp' / '更新日志.md').write_text('# C# 日志\n', encoding='utf-8')
+            (root / 'imts_csharp' / '使用说明.md').write_text('# C# 说明\n', encoding='utf-8')
+            checks_prog = root / 'imts_csharp' / 'Checks' / 'Program.cs'
+            checks_prog.parent.mkdir(parents=True)
+            checks_prog.write_text('args.Contains("--time-range") && args.Contains("--raw-names")', encoding='utf-8')
+
+            calls = []
+
+            def fake_run(*args, **kwargs):
+                calls.append((args, kwargs))
+                if args[:2] == ('dotnet', 'publish'):
+                    out_dir = Path(args[args.index('-o') + 1])
+                    out_dir.mkdir(parents=True, exist_ok=True)
+                    (out_dir / 'IMTS.LogWorkbench.exe').write_bytes(b'MZ')
+                    (out_dir / 'coreclr.dll').write_bytes(b'MZ')
+
+            out = root / 'archive_out'
+            with patch.object(r, 'run', side_effect=fake_run):
+                zip_path = r.build('CS', '2.1.1', out, repo_root=root, archive_mode=True)
+            self.assertEqual(zip_path.name, 'IMTS_LogViewer_CS_V2.1.1.zip')
+            check_flags = [args[-1] for args, _ in calls if args[:2] == ('dotnet', 'run')]
+            self.assertEqual(check_flags, ['--time-range', '--raw-names'])
+            with ZipFile(zip_path) as z:
+                names = set(z.namelist())
+                self.assertIn('IMTS_LogViewer_CS_V2.1.1/IMTS.LogWorkbench.exe', names)
+                self.assertIn('IMTS_LogViewer_CS_V2.1.1/更新日志.md', names)
+                self.assertIn('IMTS_LogViewer_CS_V2.1.1/使用说明.md', names)
+
+    def test_archive_local_packages_version_dir_and_verifies_without_upload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            src_dir = base / 'V2.1.1'
+            src_dir.mkdir()
+            (src_dir / 'IMTS.LogWorkbench.exe').write_bytes(b'MZ')
+            (src_dir / '更新日志.md').write_text('# log\n', encoding='utf-8')
+            (src_dir / '使用说明.md').write_text('# guide\n', encoding='utf-8')
+            out = base / 'out'
+            with patch.object(r, 'upload_to_archive') as upload:
+                zip_path = r.archive_local('CS', '2.1.1', src_dir, out, 'owner/repo', verify_only=True)
+            upload.assert_not_called()
+            self.assertEqual(zip_path.name, 'IMTS_LogViewer_CS_V2.1.1.zip')
+            with ZipFile(zip_path) as z:
+                self.assertEqual(set(z.namelist()), {
+                    'IMTS_LogViewer_CS_V2.1.1/IMTS.LogWorkbench.exe',
+                    'IMTS_LogViewer_CS_V2.1.1/更新日志.md',
+                    'IMTS_LogViewer_CS_V2.1.1/使用说明.md',
+                })
+
+    def test_plan_detects_unarchived_skipped_version_on_non_bump_push(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            csproj = root / 'imts_csharp' / 'Desktop' / 'Desktop.csproj'
+            csproj.parent.mkdir(parents=True)
+            csproj.write_text('<Project><PropertyGroup><Version>2.1.2</Version></PropertyGroup></Project>', encoding='utf-8')
+            changelog = root / 'imts_csharp' / '更新日志.md'
+            changelog.write_text('## V2.1.2\n- b\n\n## V2.1.1\n- a\n\n## V2.1.0\n- o\n', encoding='utf-8')
+            output = root / 'github_output.txt'
+            releases = [
+                {'tag_name': 'CS_V2.1.0', 'draft': False, 'prerelease': False},
+                {'tag_name': 'CS_V2.1.2', 'draft': False, 'prerelease': False},
+                {'tag_name': 'csharp-release-archive', 'draft': False, 'prerelease': False, 'id': 10},
+            ]
+            with patch.object(r, 'ROOT', root), \
+                 patch.dict(r.os.environ, {'GITHUB_OUTPUT': str(output)}), \
+                 patch.object(r, 'run', return_value='f' * 40), \
+                 patch.object(r, 'read_version_at_commit', return_value='2.1.2'), \
+                 patch.object(r, 'github_releases', return_value=releases), \
+                 patch.object(r, 'release_assets', return_value=[]), \
+                 patch.object(r, 'git_versions_between', return_value={'2.1.1': '5' * 40}):
+                r.plan('main/csharp-net8', 'e' * 40, False, repo='owner/repo')
+            lines = dict(line.split('=', 1) for line in output.read_text(encoding='utf-8').splitlines())
+            self.assertEqual(lines['tag'], '')
+            self.assertEqual(lines['archive_versions'], '2.1.1')
+
 
 if __name__ == '__main__':
     unittest.main()
