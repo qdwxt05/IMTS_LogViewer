@@ -16,6 +16,7 @@ public partial class MainWindow:Window {
     Signal[] directory=[];
     SignalScan? directoryScan;
     LogCatalog? catalog;
+    LogLayout? manualLayout;
     DataView? view;
     TrendWindow? range;
     CancellationTokenSource? pending;
@@ -151,32 +152,49 @@ public partial class MainWindow:Window {
         var d=new OpenFileDialog{Title="打开单个日志",Filter="日志文件|rec_*.txt;log_*.txt|所有文件|*.*",InitialDirectory=GetOpenLogsInitialDirectory()};
         if(d.ShowDialog(this)==true){if(SshNav.IsChecked==true)TrendNav.IsChecked=true;await Load(d.FileName);}
     }
-    async void DropLog(object s,DragEventArgs e){if(!e.Data.GetDataPresent(DataFormats.FileDrop))return;if(e.Data.GetData(DataFormats.FileDrop) is string[]{Length:1} input)await Load(input[0]);else Status.Text="每次请拖入一个目录或一个日志文件。";}
+    async void DropLog(object s,DragEventArgs e){
+        if(!e.Data.GetDataPresent(DataFormats.FileDrop))return;
+        if(e.Data.GetData(DataFormats.FileDrop) is string[]{Length:1} input){
+            string item=input[0];
+            if(File.Exists(item)&&IsSchemaSourceFile(item)){OpenLayoutImportDialog(initialSourcePath:item);return;}
+            await Load(item);
+        }else Status.Text="每次请拖入一个目录、单个日志文件，或单个 .project / .xml / .st / .tsv 布局文件。";
+    }
+    static bool IsSchemaSourceFile(string filePath)=>Path.GetExtension(filePath).ToLowerInvariant() is ".project" or ".xml" or ".st" or ".tsv";
     bool updatingPeriod;
     async void PeriodKey(object s,KeyEventArgs e){if(e.Key!=Key.Enter||path is null)return;e.Handled=true;await ApplyPeriod(PeriodInput.Text);}
     async void PeriodPreset(object s,SelectionChangedEventArgs e){if(!updatingPeriod&&path is not null&&PeriodInput.SelectedItem is string text)await ApplyPeriod(text);}
-    async Task ApplyPeriod(string text){int? p=null;if(!string.IsNullOrWhiteSpace(text)&&text!="自动"){if(!int.TryParse(text,out var n)||n is <1 or >1000){Status.Text="请输入 1–1000 ms，或选择自动。";return;}p=n;}await Load(path!,p);}
+    async Task ApplyPeriod(string text){int? p=null;if(!string.IsNullOrWhiteSpace(text)&&text!="自动"){if(!int.TryParse(text,out var n)||n is <1 or >1000){Status.Text="请输入 1–1000 ms，或选择自动。";return;}p=n;}await LoadWithLayout(path!,p,manualLayout,keepManualLayout:true);}
     CancellationToken StartTask(string caption){pending?.Cancel();pending?.Dispose();pending=new();busy=true;Status.Text=caption;UpdateAddButtons();return pending.Token;}
     void FinishTask(CancellationToken token){if(!token.IsCancellationRequested){busy=false;Render();}}
-    async Task Load(string input,int? manual=null){
+    async Task Load(string input,int? manual=null)=>await LoadWithLayout(input,manual,null,false);
+    async Task LoadWithLayout(string input,int? manual,LogLayout? explicitLayout,bool keepManualLayout){
         ResetInspection();
+        if(!keepManualLayout&&explicitLayout is null&&!string.Equals(path,input,StringComparison.OrdinalIgnoreCase))manualLayout=null;
+        var activeExplicit=explicitLayout??(keepManualLayout?manualLayout:null);
         var token=StartTask("正在扫描日志…");
         var progress=new Progress<string>(message=>{if(!token.IsCancellationRequested&&busy)Status.Text=message;});
+        UnknownLogLayoutException? unknownLayout=null;
         try{
-            var c=await Task.Run(()=>LogCatalog.Open(input,manual,progress,token),token);token.ThrowIfCancellationRequested();
+            var c=await Task.Run(()=>LogCatalog.Open(input,manual,progress,token,activeExplicit),token);token.ThrowIfCancellationRequested();
             var sources=new List<SourceOption>();
             var segments=c.Pieces.Where(p=>p.Valid&&!p.Snapshot).GroupBy(p=>p.Group).ToArray();
             if(segments.Length>1)sources.Add(new(null,"全部连续段"));
             foreach(var segment in segments)
                 sources.Add(new(null,$"连续段 {segment.Key} · {segment.Sum(p=>(long)p.Count):N0} 行",Segment:segment.Key));
             sources.AddRange(c.Pieces.Where(p=>p.Valid).DistinctBy(p=>p.Name,StringComparer.OrdinalIgnoreCase).Select(p=>new SourceOption(p.Name,$"{(p.Snapshot?"快照":"连续卷")} · {p.Name}")));
-            catalog=c;path=input;view=null;range=null;directory=[];directoryScan=null;directoryMoverExpanded.Clear();PlotScroll.ScrollToTop();SetOverview(c);
+            catalog=c;path=input;view=null;range=null;directory=[];directoryScan=null;directoryMoverExpanded.Clear();PlotScroll.ScrollToTop();SetOverview(c);UpdateLayoutIndicator();SyncInspectionGroups(c);
             PathHint.Text=Path.GetFullPath(input);PathHint.ToolTip=PathHint.Text;PathHint.Visibility=Visibility.Visible;
             updatingPeriod=true;PeriodInput.Text=manual?.ToString()??"自动";updatingPeriod=false;PeriodCaption.Text=c.Period is {} period?$"{period} ms · {(manual.HasValue?"手动":"自动")}":"未知 · 采样刻度";
             settingSources=true;SourcePicker.ItemsSource=sources;SourcePicker.SelectedIndex=sources.Count==0?-1:0;settingSources=false;
             await ReadSource(c,SelectedSource,token,true,SelectedPiece,SelectedSegment);
-        }catch(OperationCanceledException){}catch(Exception ex){Status.Text=ex.Message;}
+        }catch(OperationCanceledException){}
+        catch(UnknownLogLayoutException uex){unknownLayout=uex;path=uex.InputPath;PathHint.Text=uex.InputPath;PathHint.Visibility=Visibility.Visible;Status.Text=uex.Message;UpdateLayoutIndicator();}
+        catch(Exception ex){Status.Text=ex.Message;}
         finally{FinishTask(token);}
+        if(unknownLayout is not null&&IsLoaded&&IsVisible&&Environment.GetEnvironmentVariable("IMTS_DISABLE_UPDATE_CHECK")!="1"){
+            OpenLayoutImportDialog(introHint:unknownLayout.Message);
+        }
     }
     async void SourceChanged(object s,SelectionChangedEventArgs e){if(settingSources||catalog is null||SourcePicker.SelectedIndex<0)return;ResetInspection();var token=StartTask("正在读取数据源…");try{await ReadSource(catalog,SelectedSource,token,true,SelectedPiece,SelectedSegment);}catch(OperationCanceledException){}catch(Exception ex){Status.Text=ex.Message;}finally{FinishTask(token);}}
     async Task ReadSource(LogCatalog source,string? file,CancellationToken token,bool index,int? pieceId=null,string? segment=null) {
@@ -195,7 +213,7 @@ public partial class MainWindow:Window {
         // Only read data for members already in the workspace; their hidden state never discards the cache.
         var keys=panels.SelectMany(p=>p.Items).Select(i=>i.Signal.Key).ToHashSet();
         var available=directory.ToDictionary(s=>s.Key);
-        var selected=keys.Select(key=>available.GetValueOrDefault(key)??LegacyChannel(key,available.Values)).OfType<Signal>().ToArray();
+        var selected=keys.Select(key=>available.GetValueOrDefault(key)??LegacyChannel(source.Layout,key,available.Values)).OfType<Signal>().ToArray();
         var oldView=view;
         var visibleKeys=panels.SelectMany(p=>p.Items).Where(i=>i.Shown).Select(i=>i.Signal.Key).ToHashSet();
         var newView=await Task.Run(()=>{
@@ -208,7 +226,7 @@ public partial class MainWindow:Window {
             range=new TrendWindow(view.Lo,view.Hi,view.Snapshot?view.Hi:view.Lo,dualRulers:true,pinRulers:PinRulersButton?.IsChecked==true);
             if(Ruler2Selector.IsChecked==true)range.SelectRuler(2);
         }
-        Status.Text=$"{view.Blocks.Sum(b=>b.Piece.Count):N0} 行  ·  {view.Blocks.Select(b=>b.Piece.Group).Distinct().Count()} 连续段  ·  {source.Issues.Count} 条诊断";
+        Status.Text=$"{source.Layout.Size}B{(source.LayoutAutoDetected?"":"(手动)")}  ·  {view.Blocks.Sum(b=>b.Piece.Count):N0} 行  ·  {view.Blocks.Select(b=>b.Piece.Group).Distinct().Count()} 连续段  ·  {source.Issues.Count} 条诊断";
         Status.ToolTip=source.Issues.Count==0?null:string.Join("\n",source.Issues.Take(12).Select(i=>$"{i.File}:{i.First}–{i.Last} {i.Detail}"));
         ClearEvents();
         if(index){inspectionReady=true;if(Inspecting)_=LoadInspection();}
@@ -340,7 +358,7 @@ public partial class MainWindow:Window {
         if(!mutating){Render();SaveConfiguration();}
     }
     // Legacy raw/slot-qualified and cross-line mover channels remain usable from saved panels, not duplicated in the new directory.
-    static Signal? LegacyChannel(string key,IEnumerable<Signal> observed)=>SignalDirectory.Resolve(key) is {} signal&&
+    static Signal? LegacyChannel(LogLayout layout,string key,IEnumerable<Signal> observed)=>SignalDirectory.Resolve(layout,key) is {} signal&&
         (signal.Slots is null||signal.SlotHint.Length>0||
          (key.StartsWith("mover/",StringComparison.Ordinal)&&observed.Any(s=>s.DeviceId==signal.DeviceId&&SignalDirectory.IsLineMoverCategory(s.Category)))||
          observed.Any(s=>s.SlotHint.Length>0&&s.Category==signal.Category&&s.DeviceId==signal.DeviceId&&s.DisplayName==signal.DisplayName))?signal:null;
@@ -375,7 +393,7 @@ public partial class MainWindow:Window {
             MonitorList.Children.Add(expansion);
             expansion.Expanded+=(_,_)=>{if(!temporarilyFolding){expanded[panel]=true;SaveConfiguration();}};expansion.Collapsed+=(_,_)=>{if(!temporarilyFolding){expanded[panel]=false;SaveConfiguration();}};
             foreach(var item in panel.Items){
-                bool has=available.TryGetValue(item.Signal.Key,out var active)||LegacyChannel(item.Signal.Key,available.Values) is not null;
+                bool has=available.TryGetValue(item.Signal.Key,out var active)||LegacyChannel(catalog?.Layout??Layout.Default,item.Signal.Key,available.Values) is not null;
                 string label=(active??item.Signal).DisplayLabel;
                 var row=new DockPanel{LastChildFill=true,MinHeight=24};
                 TextBlock AddValueCell(){

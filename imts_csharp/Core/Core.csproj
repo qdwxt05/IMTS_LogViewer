@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup>
     <EmbeddedResource Include="layout.tsv" />
+    <EmbeddedResource Include="layout_1372.tsv" />
     <PackageReference Include="SSH.NET" Version="2026.0.1" />
   </ItemGroup>
 </Project>

@@ -177,6 +177,7 @@ def build(prefix, version, out):
         run('dotnet', 'run', '-c', 'Release', '--project', 'imts_csharp/Checks', '--', '--time-range')
         run('dotnet', 'run', '-c', 'Release', '--no-build', '--project', 'imts_csharp/Checks', '--', '--raw-names')
         run('dotnet', 'run', '-c', 'Release', '--no-build', '--project', 'imts_csharp/Checks', '--', '--ssh-downloader')
+        run('dotnet', 'run', '-c', 'Release', '--no-build', '--project', 'imts_csharp/Checks', '--', '--layout-schema')
         run('dotnet', 'publish', str(desk / 'Desktop.csproj'), '-c', 'Release', '-r', 'win-x64', '--self-contained', 'true',
             '-p:PublishSingleFile=false', '-p:DebugType=none', '-p:DebugSymbols=false', '-o', str(dest))
         for filename in ('Start-Safe.cmd', 'IMTS_HostDiag.cmd'):

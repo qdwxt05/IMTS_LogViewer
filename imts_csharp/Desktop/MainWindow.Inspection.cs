@@ -41,7 +41,7 @@ public partial class MainWindow {
         public Thickness LabelMargin=>MoverGroup is null?new(4,0,2,0):new(10,0,2,0);
         public string Label=>item.Signal.DisplayName+item.Signal.SlotHint;
         public string Key=>item.Signal.Key;
-        public string Description=>$"{item.Signal.DisplayLabel}\n{Key}";
+        public string Description=>string.IsNullOrWhiteSpace(item.Signal.Field.Comment)?$"{item.Signal.DisplayLabel}\n{Key}":$"{item.Signal.DisplayLabel}\nPLC 注释：{item.Signal.Field.Comment}\n{Key}";
         public Brush Color=>TrendPlot.Ink(item);
         public bool Shown {get=>item.Shown;set=>item.Shown=value;}
         public Coverage? DataState {get;private set;}
@@ -91,16 +91,30 @@ public partial class MainWindow {
     bool Inspecting=>GroupNav?.IsChecked==true;
     DataView? ActiveData=>Inspecting?inspectionView:view;
     TrendWindow? ActiveRange=>Inspecting?inspectionRange:range;
-    static string[] OrderedBatchFields(string category){
+    string[] OrderedBatchFields(string category){
         string[] preferred=category switch{
-            "线体0-动子数据" or "线体1-动子数据"=>["nCuPos","nCuVelocity","nTarVelocity","nRunState","nMoverId","nCurDrvID","nLastDrvID","nNextDrvID","fPrePos"],
+            "线体0-动子数据" or "线体1-动子数据"=>["nCuPos","nCuVelocity","nTarVelocity","nRunState","nMoverId","nCurDrvID","nLastDrvID","nNextDrvID","nLeftMoveId","nrightMoveId","nLeftColliGap","nRightColliGap","fPrePos"],
             "工位"=>["nStep","nCuMoverId","bMoverArrived","bDepartureEnable","bMoverExitSta","bProcessComplete","bSafeSignal","nStationID","nTargetStationID","nTempCurMoverID","nTempTargetStaID"],
             "入口"=>["nStep","bRequestEnter","bAllowEnter","bMoverEnterLine","nImportID","nFirstMoverId","nTargetStationID","nTempTarId"],
             "出口"=>["nStep","bAllowExit","bMoverExitLine","bRequestExit_raw_unreliable","nExportID","nCuMoverId","nFirstMoverId","nTargetStationID"],
             _=>[]
         };
+        var actual=SignalDirectory.CategoryMembers(catalog?.Layout,category);
         string placeholder=SignalDirectory.IsLineMoverCategory(category)?"按字段加全线…":"按字段全选…";
-        return new[]{placeholder}.Concat(preferred.Concat(SignalDirectory.CategoryMembers(category)).Distinct()).ToArray();
+        return new[]{placeholder}.Concat(preferred.Where(p=>actual.Contains(p,StringComparer.Ordinal)).Concat(actual).Distinct()).ToArray();
+    }
+    void SyncInspectionGroups(LogCatalog source){
+        var baseList=InspectionGroups.ToList();
+        foreach(var f in source.Layout.Fields){
+            string grp=SignalDirectory.Raw(source.Layout,f).Category;
+            if(!baseList.Contains(grp,StringComparer.Ordinal))baseList.Add(grp);
+        }
+        string? prev=InspectionPicker.SelectedItem as string;
+        settingChart=true;
+        try{
+            InspectionPicker.ItemsSource=baseList.ToArray();
+            InspectionPicker.SelectedItem=prev is not null&&baseList.Contains(prev)?prev:baseList[0];
+        }finally{settingChart=false;}
     }
     void InitializeInspection(){
         InspectionAll.ToggleMembers=ToggleInspectionSection;
@@ -171,7 +185,7 @@ public partial class MainWindow {
         ClearChart("正在读取变量…");
         inspectionChart=chart;lastInspectionChart[group]=chart.Name;
         var panel=new MonitorPanel(chart.Name);var section=new InspectionSection();
-        bool linear=group is "线体0" or "线体1";
+        bool linear=group.StartsWith("线体",StringComparison.Ordinal)&&!SignalDirectory.IsLineMoverCategory(group);
         bool lineMover=SignalDirectory.IsLineMoverCategory(group);
         bool groupedDevices=SignalDirectory.HasDeviceIds(group);
         string deviceNoun=SignalDirectory.DeviceNoun(group);

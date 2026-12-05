@@ -20,6 +20,7 @@ if(args[0]=="--trace-index"){CheckTraceIndex();Console.WriteLine("PASS: trace in
 if(args[0]=="--device-classification"){DeviceChecks.Run(args.Skip(1).ToArray());return;}
 if(args[0]=="--update-service"){UpdateChecks.Run();return;}
 if(args[0]=="--ssh-downloader"){SshChecks.Run();return;}
+if(args[0]=="--layout-schema"){LayoutSchemaChecks.Run(args.Skip(1).ToArray());return;}
 if(args[0]=="--dual-rulers"){
     var dual=new TrendWindow(0,100,0,dualRulers:true);
     Check(dual.DualRulers&&dual.ActiveRuler==1&&dual.Cursor==0&&dual.PassiveCursor==100,"distinct ruler defaults");

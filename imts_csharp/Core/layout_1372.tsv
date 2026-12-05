@@ -1,0 +1,581 @@
+# name: 标准 1372B (12.03新版)
+# size: 1372
+# id: builtin-1372
+12	H	line0_count
+14	h	line0_nLeftConnectState	12.03
+16	h	line0_nRightConnectState	12.03
+18	h	line0_nReserve_1	12.03
+20	h	line0_nReserve_2	12.03
+24	i	line0_pdo00
+28	i	line0_pdo01
+32	i	line0_pdo02
+36	i	line0_pdo03
+40	i	line0_pdo04
+44	i	line0_pdo05
+48	i	line0_pdo06
+52	i	line0_pdo07
+56	i	line0_pdo08
+60	i	line0_pdo09
+64	i	line0_pdo10
+68	i	line0_pdo11
+72	i	line0_pdo12
+76	i	line0_pdo13
+80	i	line0_pdo14
+84	i	line0_pdo15
+88	i	line0_pdo16
+92	i	line0_pdo17
+96	i	line0_pdo18
+100	i	line0_pdo19
+104	i	line0_pdo20
+108	i	line0_pdo21
+112	i	line0_pdo22
+116	i	line0_pdo23
+120	i	line0_pdo24
+124	i	line0_pdo25
+128	i	line0_pdo26
+132	i	line0_pdo27
+136	i	line0_pdo28
+140	i	line0_pdo29
+144	h	line0_mover0_nMoverId
+146	h	line0_mover0_nCurDrvID
+148	h	line0_mover0_nLastDrvID
+150	h	line0_mover0_nNextDrvID
+152	h	line0_mover0_nLeftMoveId	12.03
+154	h	line0_mover0_nrightMoveId	12.03
+156	H	line0_mover0_nLeftColliGap	12.03
+158	H	line0_mover0_nRightColliGap	12.03
+160	h	line0_mover0_nReserve_1	12.03
+162	h	line0_mover0_nReserve_2	12.03
+164	h	line0_mover0_nReserve_3	12.03
+166	h	line0_mover0_nReserve_4	12.03
+168	I	line0_mover0_nRunState
+172	i	line0_mover0_nCuPos
+176	i	line0_mover0_nTarVelocity
+180	i	line0_mover0_nCuVelocity
+184	f	line0_mover0_fPrePos	12.03 REAL
+188	h	line0_mover1_nMoverId
+190	h	line0_mover1_nCurDrvID
+192	h	line0_mover1_nLastDrvID
+194	h	line0_mover1_nNextDrvID
+196	h	line0_mover1_nLeftMoveId	12.03
+198	h	line0_mover1_nrightMoveId	12.03
+200	H	line0_mover1_nLeftColliGap	12.03
+202	H	line0_mover1_nRightColliGap	12.03
+204	h	line0_mover1_nReserve_1	12.03
+206	h	line0_mover1_nReserve_2	12.03
+208	h	line0_mover1_nReserve_3	12.03
+210	h	line0_mover1_nReserve_4	12.03
+212	I	line0_mover1_nRunState
+216	i	line0_mover1_nCuPos
+220	i	line0_mover1_nTarVelocity
+224	i	line0_mover1_nCuVelocity
+228	f	line0_mover1_fPrePos	12.03 REAL
+232	h	line0_mover2_nMoverId
+234	h	line0_mover2_nCurDrvID
+236	h	line0_mover2_nLastDrvID
+238	h	line0_mover2_nNextDrvID
+240	h	line0_mover2_nLeftMoveId	12.03
+242	h	line0_mover2_nrightMoveId	12.03
+244	H	line0_mover2_nLeftColliGap	12.03
+246	H	line0_mover2_nRightColliGap	12.03
+248	h	line0_mover2_nReserve_1	12.03
+250	h	line0_mover2_nReserve_2	12.03
+252	h	line0_mover2_nReserve_3	12.03
+254	h	line0_mover2_nReserve_4	12.03
+256	I	line0_mover2_nRunState
+260	i	line0_mover2_nCuPos
+264	i	line0_mover2_nTarVelocity
+268	i	line0_mover2_nCuVelocity
+272	f	line0_mover2_fPrePos	12.03 REAL
+276	h	line0_mover3_nMoverId
+278	h	line0_mover3_nCurDrvID
+280	h	line0_mover3_nLastDrvID
+282	h	line0_mover3_nNextDrvID
+284	h	line0_mover3_nLeftMoveId	12.03
+286	h	line0_mover3_nrightMoveId	12.03
+288	H	line0_mover3_nLeftColliGap	12.03
+290	H	line0_mover3_nRightColliGap	12.03
+292	h	line0_mover3_nReserve_1	12.03
+294	h	line0_mover3_nReserve_2	12.03
+296	h	line0_mover3_nReserve_3	12.03
+298	h	line0_mover3_nReserve_4	12.03
+300	I	line0_mover3_nRunState
+304	i	line0_mover3_nCuPos
+308	i	line0_mover3_nTarVelocity
+312	i	line0_mover3_nCuVelocity
+316	f	line0_mover3_fPrePos	12.03 REAL
+320	h	line0_mover4_nMoverId
+322	h	line0_mover4_nCurDrvID
+324	h	line0_mover4_nLastDrvID
+326	h	line0_mover4_nNextDrvID
+328	h	line0_mover4_nLeftMoveId	12.03
+330	h	line0_mover4_nrightMoveId	12.03
+332	H	line0_mover4_nLeftColliGap	12.03
+334	H	line0_mover4_nRightColliGap	12.03
+336	h	line0_mover4_nReserve_1	12.03
+338	h	line0_mover4_nReserve_2	12.03
+340	h	line0_mover4_nReserve_3	12.03
+342	h	line0_mover4_nReserve_4	12.03
+344	I	line0_mover4_nRunState
+348	i	line0_mover4_nCuPos
+352	i	line0_mover4_nTarVelocity
+356	i	line0_mover4_nCuVelocity
+360	f	line0_mover4_fPrePos	12.03 REAL
+364	h	line0_mover5_nMoverId
+366	h	line0_mover5_nCurDrvID
+368	h	line0_mover5_nLastDrvID
+370	h	line0_mover5_nNextDrvID
+372	h	line0_mover5_nLeftMoveId	12.03
+374	h	line0_mover5_nrightMoveId	12.03
+376	H	line0_mover5_nLeftColliGap	12.03
+378	H	line0_mover5_nRightColliGap	12.03
+380	h	line0_mover5_nReserve_1	12.03
+382	h	line0_mover5_nReserve_2	12.03
+384	h	line0_mover5_nReserve_3	12.03
+386	h	line0_mover5_nReserve_4	12.03
+388	I	line0_mover5_nRunState
+392	i	line0_mover5_nCuPos
+396	i	line0_mover5_nTarVelocity
+400	i	line0_mover5_nCuVelocity
+404	f	line0_mover5_fPrePos	12.03 REAL
+408	h	line0_mover6_nMoverId
+410	h	line0_mover6_nCurDrvID
+412	h	line0_mover6_nLastDrvID
+414	h	line0_mover6_nNextDrvID
+416	h	line0_mover6_nLeftMoveId	12.03
+418	h	line0_mover6_nrightMoveId	12.03
+420	H	line0_mover6_nLeftColliGap	12.03
+422	H	line0_mover6_nRightColliGap	12.03
+424	h	line0_mover6_nReserve_1	12.03
+426	h	line0_mover6_nReserve_2	12.03
+428	h	line0_mover6_nReserve_3	12.03
+430	h	line0_mover6_nReserve_4	12.03
+432	I	line0_mover6_nRunState
+436	i	line0_mover6_nCuPos
+440	i	line0_mover6_nTarVelocity
+444	i	line0_mover6_nCuVelocity
+448	f	line0_mover6_fPrePos	12.03 REAL
+452	h	line0_mover7_nMoverId
+454	h	line0_mover7_nCurDrvID
+456	h	line0_mover7_nLastDrvID
+458	h	line0_mover7_nNextDrvID
+460	h	line0_mover7_nLeftMoveId	12.03
+462	h	line0_mover7_nrightMoveId	12.03
+464	H	line0_mover7_nLeftColliGap	12.03
+466	H	line0_mover7_nRightColliGap	12.03
+468	h	line0_mover7_nReserve_1	12.03
+470	h	line0_mover7_nReserve_2	12.03
+472	h	line0_mover7_nReserve_3	12.03
+474	h	line0_mover7_nReserve_4	12.03
+476	I	line0_mover7_nRunState
+480	i	line0_mover7_nCuPos
+484	i	line0_mover7_nTarVelocity
+488	i	line0_mover7_nCuVelocity
+492	f	line0_mover7_fPrePos	12.03 REAL
+496	B	line0_station0_bMoverArrived	到位
+497	B	line0_station0_bDepartureEnable
+498	B	line0_station0_bMoverExitSta
+499	B	line0_station0_bProcessComplete
+500	B	line0_station0_bSafeSignal
+502	h	line0_station0_nStep
+504	h	line0_station0_nCuMoverId
+506	h	line0_station0_nTempCurMoverID
+508	h	line0_station0_nStationID
+510	h	line0_station0_nTargetStationID	目标工位
+512	h	line0_station0_nTempTargetStaID
+514	B	line0_station1_bMoverArrived	到位
+515	B	line0_station1_bDepartureEnable
+516	B	line0_station1_bMoverExitSta
+517	B	line0_station1_bProcessComplete
+518	B	line0_station1_bSafeSignal
+520	h	line0_station1_nStep
+522	h	line0_station1_nCuMoverId
+524	h	line0_station1_nTempCurMoverID
+526	h	line0_station1_nStationID
+528	h	line0_station1_nTargetStationID	目标工位
+530	h	line0_station1_nTempTargetStaID
+532	B	line0_station2_bMoverArrived	到位
+533	B	line0_station2_bDepartureEnable
+534	B	line0_station2_bMoverExitSta
+535	B	line0_station2_bProcessComplete
+536	B	line0_station2_bSafeSignal
+538	h	line0_station2_nStep
+540	h	line0_station2_nCuMoverId
+542	h	line0_station2_nTempCurMoverID
+544	h	line0_station2_nStationID
+546	h	line0_station2_nTargetStationID	目标工位
+548	h	line0_station2_nTempTargetStaID
+550	B	line0_station3_bMoverArrived	到位
+551	B	line0_station3_bDepartureEnable
+552	B	line0_station3_bMoverExitSta
+553	B	line0_station3_bProcessComplete
+554	B	line0_station3_bSafeSignal
+556	h	line0_station3_nStep
+558	h	line0_station3_nCuMoverId
+560	h	line0_station3_nTempCurMoverID
+562	h	line0_station3_nStationID
+564	h	line0_station3_nTargetStationID	目标工位
+566	h	line0_station3_nTempTargetStaID
+568	B	line0_station4_bMoverArrived	到位
+569	B	line0_station4_bDepartureEnable
+570	B	line0_station4_bMoverExitSta
+571	B	line0_station4_bProcessComplete
+572	B	line0_station4_bSafeSignal
+574	h	line0_station4_nStep
+576	h	line0_station4_nCuMoverId
+578	h	line0_station4_nTempCurMoverID
+580	h	line0_station4_nStationID
+582	h	line0_station4_nTargetStationID	目标工位
+584	h	line0_station4_nTempTargetStaID
+586	B	line0_station5_bMoverArrived	到位
+587	B	line0_station5_bDepartureEnable
+588	B	line0_station5_bMoverExitSta
+589	B	line0_station5_bProcessComplete
+590	B	line0_station5_bSafeSignal
+592	h	line0_station5_nStep
+594	h	line0_station5_nCuMoverId
+596	h	line0_station5_nTempCurMoverID
+598	h	line0_station5_nStationID
+600	h	line0_station5_nTargetStationID	目标工位
+602	h	line0_station5_nTempTargetStaID
+604	B	line0_station6_bMoverArrived	到位
+605	B	line0_station6_bDepartureEnable
+606	B	line0_station6_bMoverExitSta
+607	B	line0_station6_bProcessComplete
+608	B	line0_station6_bSafeSignal
+610	h	line0_station6_nStep
+612	h	line0_station6_nCuMoverId
+614	h	line0_station6_nTempCurMoverID
+616	h	line0_station6_nStationID
+618	h	line0_station6_nTargetStationID	目标工位
+620	h	line0_station6_nTempTargetStaID
+622	B	line0_station7_bMoverArrived	到位
+623	B	line0_station7_bDepartureEnable
+624	B	line0_station7_bMoverExitSta
+625	B	line0_station7_bProcessComplete
+626	B	line0_station7_bSafeSignal
+628	h	line0_station7_nStep
+630	h	line0_station7_nCuMoverId
+632	h	line0_station7_nTempCurMoverID
+634	h	line0_station7_nStationID
+636	h	line0_station7_nTargetStationID	目标工位
+638	h	line0_station7_nTempTargetStaID
+640	H	line3_count
+642	h	line3_nLeftConnectState	12.03
+644	h	line3_nRightConnectState	12.03
+646	h	line3_nReserve_1	12.03
+648	h	line3_nReserve_2	12.03
+652	i	line3_pdo00
+656	i	line3_pdo01
+660	i	line3_pdo02
+664	i	line3_pdo03
+668	i	line3_pdo04
+672	i	line3_pdo05
+676	i	line3_pdo06
+680	i	line3_pdo07
+684	i	line3_pdo08
+688	i	line3_pdo09
+692	i	line3_pdo10
+696	i	line3_pdo11
+700	i	line3_pdo12
+704	i	line3_pdo13
+708	i	line3_pdo14
+712	i	line3_pdo15
+716	i	line3_pdo16
+720	i	line3_pdo17
+724	i	line3_pdo18
+728	i	line3_pdo19
+732	i	line3_pdo20
+736	i	line3_pdo21
+740	i	line3_pdo22
+744	i	line3_pdo23
+748	i	line3_pdo24
+752	i	line3_pdo25
+756	i	line3_pdo26
+760	i	line3_pdo27
+764	i	line3_pdo28
+768	i	line3_pdo29
+772	h	line3_mover0_nMoverId
+774	h	line3_mover0_nCurDrvID
+776	h	line3_mover0_nLastDrvID
+778	h	line3_mover0_nNextDrvID
+780	h	line3_mover0_nLeftMoveId	12.03
+782	h	line3_mover0_nrightMoveId	12.03
+784	H	line3_mover0_nLeftColliGap	12.03
+786	H	line3_mover0_nRightColliGap	12.03
+788	h	line3_mover0_nReserve_1	12.03
+790	h	line3_mover0_nReserve_2	12.03
+792	h	line3_mover0_nReserve_3	12.03
+794	h	line3_mover0_nReserve_4	12.03
+796	I	line3_mover0_nRunState
+800	i	line3_mover0_nCuPos
+804	i	line3_mover0_nTarVelocity
+808	i	line3_mover0_nCuVelocity
+812	f	line3_mover0_fPrePos	12.03 REAL
+816	h	line3_mover1_nMoverId
+818	h	line3_mover1_nCurDrvID
+820	h	line3_mover1_nLastDrvID
+822	h	line3_mover1_nNextDrvID
+824	h	line3_mover1_nLeftMoveId	12.03
+826	h	line3_mover1_nrightMoveId	12.03
+828	H	line3_mover1_nLeftColliGap	12.03
+830	H	line3_mover1_nRightColliGap	12.03
+832	h	line3_mover1_nReserve_1	12.03
+834	h	line3_mover1_nReserve_2	12.03
+836	h	line3_mover1_nReserve_3	12.03
+838	h	line3_mover1_nReserve_4	12.03
+840	I	line3_mover1_nRunState
+844	i	line3_mover1_nCuPos
+848	i	line3_mover1_nTarVelocity
+852	i	line3_mover1_nCuVelocity
+856	f	line3_mover1_fPrePos	12.03 REAL
+860	h	line3_mover2_nMoverId
+862	h	line3_mover2_nCurDrvID
+864	h	line3_mover2_nLastDrvID
+866	h	line3_mover2_nNextDrvID
+868	h	line3_mover2_nLeftMoveId	12.03
+870	h	line3_mover2_nrightMoveId	12.03
+872	H	line3_mover2_nLeftColliGap	12.03
+874	H	line3_mover2_nRightColliGap	12.03
+876	h	line3_mover2_nReserve_1	12.03
+878	h	line3_mover2_nReserve_2	12.03
+880	h	line3_mover2_nReserve_3	12.03
+882	h	line3_mover2_nReserve_4	12.03
+884	I	line3_mover2_nRunState
+888	i	line3_mover2_nCuPos
+892	i	line3_mover2_nTarVelocity
+896	i	line3_mover2_nCuVelocity
+900	f	line3_mover2_fPrePos	12.03 REAL
+904	h	line3_mover3_nMoverId
+906	h	line3_mover3_nCurDrvID
+908	h	line3_mover3_nLastDrvID
+910	h	line3_mover3_nNextDrvID
+912	h	line3_mover3_nLeftMoveId	12.03
+914	h	line3_mover3_nrightMoveId	12.03
+916	H	line3_mover3_nLeftColliGap	12.03
+918	H	line3_mover3_nRightColliGap	12.03
+920	h	line3_mover3_nReserve_1	12.03
+922	h	line3_mover3_nReserve_2	12.03
+924	h	line3_mover3_nReserve_3	12.03
+926	h	line3_mover3_nReserve_4	12.03
+928	I	line3_mover3_nRunState
+932	i	line3_mover3_nCuPos
+936	i	line3_mover3_nTarVelocity
+940	i	line3_mover3_nCuVelocity
+944	f	line3_mover3_fPrePos	12.03 REAL
+948	h	line3_mover4_nMoverId
+950	h	line3_mover4_nCurDrvID
+952	h	line3_mover4_nLastDrvID
+954	h	line3_mover4_nNextDrvID
+956	h	line3_mover4_nLeftMoveId	12.03
+958	h	line3_mover4_nrightMoveId	12.03
+960	H	line3_mover4_nLeftColliGap	12.03
+962	H	line3_mover4_nRightColliGap	12.03
+964	h	line3_mover4_nReserve_1	12.03
+966	h	line3_mover4_nReserve_2	12.03
+968	h	line3_mover4_nReserve_3	12.03
+970	h	line3_mover4_nReserve_4	12.03
+972	I	line3_mover4_nRunState
+976	i	line3_mover4_nCuPos
+980	i	line3_mover4_nTarVelocity
+984	i	line3_mover4_nCuVelocity
+988	f	line3_mover4_fPrePos	12.03 REAL
+992	h	line3_mover5_nMoverId
+994	h	line3_mover5_nCurDrvID
+996	h	line3_mover5_nLastDrvID
+998	h	line3_mover5_nNextDrvID
+1000	h	line3_mover5_nLeftMoveId	12.03
+1002	h	line3_mover5_nrightMoveId	12.03
+1004	H	line3_mover5_nLeftColliGap	12.03
+1006	H	line3_mover5_nRightColliGap	12.03
+1008	h	line3_mover5_nReserve_1	12.03
+1010	h	line3_mover5_nReserve_2	12.03
+1012	h	line3_mover5_nReserve_3	12.03
+1014	h	line3_mover5_nReserve_4	12.03
+1016	I	line3_mover5_nRunState
+1020	i	line3_mover5_nCuPos
+1024	i	line3_mover5_nTarVelocity
+1028	i	line3_mover5_nCuVelocity
+1032	f	line3_mover5_fPrePos	12.03 REAL
+1036	h	line3_mover6_nMoverId
+1038	h	line3_mover6_nCurDrvID
+1040	h	line3_mover6_nLastDrvID
+1042	h	line3_mover6_nNextDrvID
+1044	h	line3_mover6_nLeftMoveId	12.03
+1046	h	line3_mover6_nrightMoveId	12.03
+1048	H	line3_mover6_nLeftColliGap	12.03
+1050	H	line3_mover6_nRightColliGap	12.03
+1052	h	line3_mover6_nReserve_1	12.03
+1054	h	line3_mover6_nReserve_2	12.03
+1056	h	line3_mover6_nReserve_3	12.03
+1058	h	line3_mover6_nReserve_4	12.03
+1060	I	line3_mover6_nRunState
+1064	i	line3_mover6_nCuPos
+1068	i	line3_mover6_nTarVelocity
+1072	i	line3_mover6_nCuVelocity
+1076	f	line3_mover6_fPrePos	12.03 REAL
+1080	h	line3_mover7_nMoverId
+1082	h	line3_mover7_nCurDrvID
+1084	h	line3_mover7_nLastDrvID
+1086	h	line3_mover7_nNextDrvID
+1088	h	line3_mover7_nLeftMoveId	12.03
+1090	h	line3_mover7_nrightMoveId	12.03
+1092	H	line3_mover7_nLeftColliGap	12.03
+1094	H	line3_mover7_nRightColliGap	12.03
+1096	h	line3_mover7_nReserve_1	12.03
+1098	h	line3_mover7_nReserve_2	12.03
+1100	h	line3_mover7_nReserve_3	12.03
+1102	h	line3_mover7_nReserve_4	12.03
+1104	I	line3_mover7_nRunState
+1108	i	line3_mover7_nCuPos
+1112	i	line3_mover7_nTarVelocity
+1116	i	line3_mover7_nCuVelocity
+1120	f	line3_mover7_fPrePos	12.03 REAL
+1124	B	line3_station0_bMoverArrived	到位
+1125	B	line3_station0_bDepartureEnable
+1126	B	line3_station0_bMoverExitSta
+1127	B	line3_station0_bProcessComplete
+1128	B	line3_station0_bSafeSignal
+1130	h	line3_station0_nStep
+1132	h	line3_station0_nCuMoverId
+1134	h	line3_station0_nTempCurMoverID
+1136	h	line3_station0_nStationID
+1138	h	line3_station0_nTargetStationID	目标工位
+1140	h	line3_station0_nTempTargetStaID
+1142	B	line3_station1_bMoverArrived	到位
+1143	B	line3_station1_bDepartureEnable
+1144	B	line3_station1_bMoverExitSta
+1145	B	line3_station1_bProcessComplete
+1146	B	line3_station1_bSafeSignal
+1148	h	line3_station1_nStep
+1150	h	line3_station1_nCuMoverId
+1152	h	line3_station1_nTempCurMoverID
+1154	h	line3_station1_nStationID
+1156	h	line3_station1_nTargetStationID	目标工位
+1158	h	line3_station1_nTempTargetStaID
+1160	B	line3_station2_bMoverArrived	到位
+1161	B	line3_station2_bDepartureEnable
+1162	B	line3_station2_bMoverExitSta
+1163	B	line3_station2_bProcessComplete
+1164	B	line3_station2_bSafeSignal
+1166	h	line3_station2_nStep
+1168	h	line3_station2_nCuMoverId
+1170	h	line3_station2_nTempCurMoverID
+1172	h	line3_station2_nStationID
+1174	h	line3_station2_nTargetStationID	目标工位
+1176	h	line3_station2_nTempTargetStaID
+1178	B	line3_station3_bMoverArrived	到位
+1179	B	line3_station3_bDepartureEnable
+1180	B	line3_station3_bMoverExitSta
+1181	B	line3_station3_bProcessComplete
+1182	B	line3_station3_bSafeSignal
+1184	h	line3_station3_nStep
+1186	h	line3_station3_nCuMoverId
+1188	h	line3_station3_nTempCurMoverID
+1190	h	line3_station3_nStationID
+1192	h	line3_station3_nTargetStationID	目标工位
+1194	h	line3_station3_nTempTargetStaID
+1196	B	line3_station4_bMoverArrived	到位
+1197	B	line3_station4_bDepartureEnable
+1198	B	line3_station4_bMoverExitSta
+1199	B	line3_station4_bProcessComplete
+1200	B	line3_station4_bSafeSignal
+1202	h	line3_station4_nStep
+1204	h	line3_station4_nCuMoverId
+1206	h	line3_station4_nTempCurMoverID
+1208	h	line3_station4_nStationID
+1210	h	line3_station4_nTargetStationID	目标工位
+1212	h	line3_station4_nTempTargetStaID
+1214	B	line3_station5_bMoverArrived	到位
+1215	B	line3_station5_bDepartureEnable
+1216	B	line3_station5_bMoverExitSta
+1217	B	line3_station5_bProcessComplete
+1218	B	line3_station5_bSafeSignal
+1220	h	line3_station5_nStep
+1222	h	line3_station5_nCuMoverId
+1224	h	line3_station5_nTempCurMoverID
+1226	h	line3_station5_nStationID
+1228	h	line3_station5_nTargetStationID	目标工位
+1230	h	line3_station5_nTempTargetStaID
+1232	B	line3_station6_bMoverArrived	到位
+1233	B	line3_station6_bDepartureEnable
+1234	B	line3_station6_bMoverExitSta
+1235	B	line3_station6_bProcessComplete
+1236	B	line3_station6_bSafeSignal
+1238	h	line3_station6_nStep
+1240	h	line3_station6_nCuMoverId
+1242	h	line3_station6_nTempCurMoverID
+1244	h	line3_station6_nStationID
+1246	h	line3_station6_nTargetStationID	目标工位
+1248	h	line3_station6_nTempTargetStaID
+1250	B	line3_station7_bMoverArrived	到位
+1251	B	line3_station7_bDepartureEnable
+1252	B	line3_station7_bMoverExitSta
+1253	B	line3_station7_bProcessComplete
+1254	B	line3_station7_bSafeSignal
+1256	h	line3_station7_nStep
+1258	h	line3_station7_nCuMoverId
+1260	h	line3_station7_nTempCurMoverID
+1262	h	line3_station7_nStationID
+1264	h	line3_station7_nTargetStationID	目标工位
+1266	h	line3_station7_nTempTargetStaID
+1268	B	entry0_bRequestEnter
+1269	B	entry0_bAllowEnter
+1270	B	entry0_bMoverEnterLine
+1272	h	entry0_nStep
+1274	h	entry0_nTempTarId
+1276	h	entry0_nFirstMoverId
+1278	h	entry0_nImportID
+1280	h	entry0_nTargetStationID	目标工位
+1282	B	entry1_bRequestEnter
+1283	B	entry1_bAllowEnter
+1284	B	entry1_bMoverEnterLine
+1286	h	entry1_nStep
+1288	h	entry1_nTempTarId
+1290	h	entry1_nFirstMoverId
+1292	h	entry1_nImportID
+1294	h	entry1_nTargetStationID	目标工位
+1296	B	entry2_bRequestEnter
+1297	B	entry2_bAllowEnter
+1298	B	entry2_bMoverEnterLine
+1300	h	entry2_nStep
+1302	h	entry2_nTempTarId
+1304	h	entry2_nFirstMoverId
+1306	h	entry2_nImportID
+1308	h	entry2_nTargetStationID	目标工位
+1310	B	exit0_bRequestExit_raw_unreliable
+1311	B	exit0_bMoverExitLine
+1312	B	exit0_bAllowExit
+1314	h	exit0_nStep
+1316	h	exit0_nCuMoverId
+1318	h	exit0_nFirstMoverId
+1320	h	exit0_nExportID
+1322	h	exit0_nTargetStationID	目标工位
+1324	B	exit1_bRequestExit_raw_unreliable
+1325	B	exit1_bMoverExitLine
+1326	B	exit1_bAllowExit
+1328	h	exit1_nStep
+1330	h	exit1_nCuMoverId
+1332	h	exit1_nFirstMoverId
+1334	h	exit1_nExportID
+1336	h	exit1_nTargetStationID	目标工位
+1338	B	exit2_bRequestExit_raw_unreliable
+1339	B	exit2_bMoverExitLine
+1340	B	exit2_bAllowExit
+1342	h	exit2_nStep
+1344	h	exit2_nCuMoverId
+1346	h	exit2_nFirstMoverId
+1348	h	exit2_nExportID
+1350	h	exit2_nTargetStationID	目标工位
+1352	B	comm_to_plc0
+1353	B	comm_to_plc1
+1354	B	comm_to_plc2
+1355	B	comm_to_plc3
+1356	B	comm_from_plc0
+1357	B	comm_from_plc1
+1358	B	comm_from_plc2
+1359	B	comm_from_plc3
+1360	h	sys_nAxisErrorID
+1362	h	sys_nDriverErrorID
+1364	I	sys_nDriveErrorCode
+1368	I	sys_nSysErrorCode

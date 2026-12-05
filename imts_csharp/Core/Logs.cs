@@ -3,37 +3,39 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 
 namespace Imts;
-public record Field(int Offset, char Type, string Name) {
+public record Field(int Offset, char Type, string Name, string? Comment = null) {
+    public int Size => ByteSize(Type);
+    public static int ByteSize(char type) => type switch {
+        'B' or 'b' => 1,
+        'h' or 'H' => 2,
+        'i' or 'I' or 'f' => 4,
+        'q' or 'Q' or 'd' => 8,
+        _ => throw new InvalidDataException($"不支持的字段类型码：{type}")
+    };
     public double Read(ReadOnlySpan<byte> row)=>Type switch {
-        'B'=>row[Offset], 'h'=>BinaryPrimitives.ReadInt16LittleEndian(row[Offset..]),
-        'H'=>BinaryPrimitives.ReadUInt16LittleEndian(row[Offset..]), 'i'=>BinaryPrimitives.ReadInt32LittleEndian(row[Offset..]),
-        'I'=>BinaryPrimitives.ReadUInt32LittleEndian(row[Offset..]), 'd'=>BinaryPrimitives.ReadDoubleLittleEndian(row[Offset..]),
+        'B'=>row[Offset],
+        'b'=>(sbyte)row[Offset],
+        'h'=>BinaryPrimitives.ReadInt16LittleEndian(row[Offset..]),
+        'H'=>BinaryPrimitives.ReadUInt16LittleEndian(row[Offset..]),
+        'i'=>BinaryPrimitives.ReadInt32LittleEndian(row[Offset..]),
+        'I'=>BinaryPrimitives.ReadUInt32LittleEndian(row[Offset..]),
+        'q'=>BinaryPrimitives.ReadInt64LittleEndian(row[Offset..]),
+        'Q'=>BinaryPrimitives.ReadUInt64LittleEndian(row[Offset..]),
+        'f'=>BinaryPrimitives.ReadSingleLittleEndian(row[Offset..]),
+        'd'=>BinaryPrimitives.ReadDoubleLittleEndian(row[Offset..]),
         _=>throw new InvalidDataException(Name)
     };
 }
 public static class Layout {
     public const int Size=1176, MaxRows=7500;
-    public static readonly Field[] Fields=Load();
-    static Field[] Load() {
-        var asm=typeof(Layout).Assembly;
-        using var reader=new StreamReader(asm.GetManifestResourceStream(asm.GetManifestResourceNames().Single(s=>s.EndsWith("layout.tsv")))!);
-        List<Field> fields=[];
-        while(reader.ReadLine() is {} line) { var s=line.Split('\t'); fields.Add(new(int.Parse(s[0]),s[1][0],s[2])); }
-        return [..fields];
-    }
+    public static LogLayout Default => LayoutRegistry.BuiltIn1176;
+    public static Field[] Fields => Default.Fields;
     public static uint Seconds(ReadOnlySpan<byte> row)=>BinaryPrimitives.ReadUInt32LittleEndian(row);
     public static uint Millis(ReadOnlySpan<byte> row)=>BinaryPrimitives.ReadUInt32LittleEndian(row[4..]);
     public static int Sequence(ReadOnlySpan<byte> row)=>BinaryPrimitives.ReadInt32LittleEndian(row[8..]);
     public static string LocalTime(uint seconds)=>DateTime.UnixEpoch.AddSeconds(seconds).ToString("yyyy-MM-dd HH:mm:ss", System.Globalization.CultureInfo.InvariantCulture);
-    internal static readonly Field[] RawIo=Fields.Where(f=>f.Name is "entry2_bAllowEnter" or "exit2_bRequestExit_raw_unreliable" or "exit2_bAllowExit").ToArray();
-    static readonly int[] Flags=Fields.Where(f=>f.Type=='B' && !f.Name.StartsWith("comm_") && !RawIo.Contains(f)).Select(f=>f.Offset).ToArray();
-    internal static int Classify(ReadOnlySpan<byte> r,uint seconds,uint ms) {
-        if (seconds==0 && ms==0 && !r[16..].ContainsAnyExcept((byte)0)) return 1;
-        if (seconds<946684800 || ms>999) return 0;
-        for(int p=1082;p<=1152;p+=14) if ((r[p+1]&128)!=0) return 0;
-        foreach(var p in Flags) if(r[p]>1)return 0;
-        return 2;
-    }
+    internal static Field[] RawIo => Default.RawIo;
+    internal static int Classify(ReadOnlySpan<byte> r,uint seconds,uint ms)=>Default.Classify(r,seconds,ms);
     internal static bool Clock(long sec,long seq,int? period)=>period is null || Math.Abs(sec*1000-seq*period.Value)<=1100;
 }
 public record Issue(string Code,string File,int First,int Last,string Detail);
@@ -45,30 +47,67 @@ public record Piece(string Path,int First,int Last,uint StartTime,uint EndTime,i
 }
 public sealed class LogCatalog {
     static readonly Regex Names=new(@"^(rec|log)_\d+\.txt\z",RegexOptions.IgnoreCase|RegexOptions.CultureInvariant);
+    public LogLayout Layout {get;}
+    public bool LayoutAutoDetected {get;}
     public int? Period {get;private set;}
     public Piece[] Pieces {get;private set;}=[];
     public List<Issue> Issues {get;}=[];
     public int FileCount=>hashes.Count;
     readonly Dictionary<string,byte[]> hashes=new(StringComparer.OrdinalIgnoreCase);
-    static byte[] Read(string path) {
+
+    LogCatalog(LogLayout layout, bool layoutAutoDetected) {
+        Layout = layout;
+        LayoutAutoDetected = layoutAutoDetected;
+    }
+
+    static byte[] Read(string path, LogLayout layout) {
         using var stream=new FileStream(path,FileMode.Open,FileAccess.Read,FileShare.Read);
-        byte[] data=new byte[Math.Min(stream.Length,(Layout.MaxRows+1)*Layout.Size)]; stream.ReadExactly(data); return data;
+        long limit=(long)(layout.MaxRows+1)*layout.Size;
+        byte[] data=new byte[Math.Min(stream.Length,limit)]; stream.ReadExactly(data); return data;
     }
     internal byte[] Verified(string path) {
-        var bytes=Read(path);
+        var bytes=Read(path, Layout);
         if(!hashes.TryGetValue(path,out var hash)||!SHA256.HashData(bytes).AsSpan().SequenceEqual(hash))throw new IOException($"日志已变化，请重新加载：{Path.GetFileName(path)}");
         return bytes;
     }
-    public static LogCatalog Open(string input,int? manual=null,IProgress<string>? progress=null,CancellationToken token=default) {
+
+    public static string[] DiscoverLogFiles(string input) {
+        input=Path.GetFullPath(input);
+        return (Directory.Exists(input)?Directory.EnumerateFiles(input):new[]{input})
+            .Where(p=>Names.IsMatch(Path.GetFileName(p)))
+            .OrderBy(p=>p,StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+    }
+
+    public static LogCatalog Open(string input,int? manual=null,IProgress<string>? progress=null,CancellationToken token=default,LogLayout? explicitLayout=null,string? extraLayoutsDir=null) {
         if(manual is <1 or >1000)throw new ArgumentOutOfRangeException(nameof(manual));
         input=Path.GetFullPath(input);
-        var paths=(Directory.Exists(input)?Directory.EnumerateFiles(input):new[]{input}).Where(p=>Names.IsMatch(Path.GetFileName(p))).OrderBy(p=>p,StringComparer.OrdinalIgnoreCase).ToArray();
+        var paths=DiscoverLogFiles(input);
         if(paths.Length==0)throw new InvalidDataException("请选择包含 rec_编号.txt 或 log_编号.txt 的单个控制器目录，或打开单个日志。");
-        var c=new LogCatalog();
+
+        LogLayout chosen;
+        bool autoDetected=explicitLayout is null;
+        if(explicitLayout is not null) {
+            chosen=explicitLayout;
+        } else {
+            progress?.Report("识别日志布局…");
+            var candidates=LayoutRegistry.GetAvailableLayouts(input, extraLayoutsDir);
+            var matched=LogLayoutProber.AutoSelect(paths, candidates, out var probed, out _);
+            if(matched is null) {
+                string known=string.Join(" / ", candidates.Select(x=>$"{x.Size}B").Distinct());
+                string detail=probed is not null
+                    ? $"检测到未知日志格式：单行约 {probed.RowSize} 字节（{probed.MatchingFiles}/{probed.TotalFiles} 个样本文件精确整除{(probed.EstimatedPeriodMs is int pm ? $"，约 {pm} ms 周期" : "")}），与当前已知布局（{known}）不匹配。请点击「布局 / 导入工程」或直接拖入对应 CODESYS .project / .xml / .st 文件自动生成布局。"
+                    : $"日志与当前已知布局（{known}）不匹配，请导入对应的 PLC 工程或布局文件。";
+                throw new UnknownLogLayoutException(input, probed, detail);
+            }
+            chosen=matched;
+        }
+
+        var c=new LogCatalog(chosen, autoDetected);
         List<Piece> pieces=[]; List<(bool Snapshot,Dictionary<int,int> Votes)> measurements=[];
         foreach(var path in paths) {
-            token.ThrowIfCancellationRequested(); progress?.Report($"扫描 {Path.GetFileName(path)}");
-            var bytes=Read(path); c.hashes.Add(path,SHA256.HashData(bytes));
+            token.ThrowIfCancellationRequested(); progress?.Report($"扫描 {Path.GetFileName(path)}（{chosen.Size}B）");
+            var bytes=Read(path, chosen); c.hashes.Add(path,SHA256.HashData(bytes));
             measurements.Add((Path.GetFileName(path).StartsWith("log_",StringComparison.OrdinalIgnoreCase),c.Scan(path,bytes,manual,pieces)));
         }
         c.Period=manual??Estimate(measurements);
@@ -79,28 +118,30 @@ public sealed class LogCatalog {
         c.Plan(pieces); return c;
     }
     Dictionary<int,int> Scan(string path,byte[] bytes,int? period,List<Piece> pieces) {
-        var votes=new Dictionary<int,int>(); var file=Path.GetFileName(path); int count=bytes.Length/Layout.Size, tail=bytes.Length%Layout.Size;
+        var votes=new Dictionary<int,int>(); var file=Path.GetFileName(path); int rowSize=Layout.Size; int maxRows=Layout.MaxRows;
+        int count=bytes.Length/rowSize, tail=bytes.Length%rowSize;
         void Report(string code,int first,int last,string text)=>Issues.Add(new(code,file,first,last,text));
-        if(count>Layout.MaxRows) {Report("EXCESS_ROWS",7501,count,"超过 7500 行；未解码");return votes;}
-        if(count<7500)Report("SHORT_FILE",count==0?0:1,count,$"完整行 {count} / 7500");
+        if(count>maxRows) {Report("EXCESS_ROWS",maxRows+1,count,$"超过 {maxRows} 行；未解码");return votes;}
+        if(count<maxRows)Report("SHORT_FILE",count==0?0:1,count,$"完整行 {count} / {maxRows}");
         if(tail>0)Report("TRAILING_BYTES",count+1,count+1,$"尾部残字节 {tail}");
         int state=-1, first=0, startSeq=0, prevSeq=0; uint startTime=0, prevTime=0; int? edge=null;
-        var warnings=Layout.RawIo.Select(_=>new RawWarning()).ToArray();
+        var rawIo=Layout.RawIo;
+        var warnings=rawIo.Select(_=>new RawWarning()).ToArray();
         void Finish(int last) {
             if(state<0)return;
             if(state==0)Report("INVALID_ROWS",first,last,"时间头、通道 ID 或布尔字段不符合布局");
             else {pieces.Add(new(path,first,last,startTime,prevTime,startSeq,prevSeq,state==2)); if(state==1)Report("PLACEHOLDER_ROWS",first,last,"快照占位，无实际采样");}
         }
         for(int i=1;i<=count;i++) {
-            var row=bytes.AsSpan((i-1)*Layout.Size,Layout.Size); uint sec=Layout.Seconds(row), ms=Layout.Millis(row); int seq=Layout.Sequence(row);
+            var row=bytes.AsSpan((i-1)*rowSize,rowSize); uint sec=Imts.Layout.Seconds(row), ms=Imts.Layout.Millis(row); int seq=Imts.Layout.Sequence(row);
             int type=Layout.Classify(row,sec,ms); long delta=(long)sec-prevTime;
             bool adjacent=(long)seq-prevSeq==1 && delta is >=0 and <=1;
-            if(type==2) for(int j=0;j<warnings.Length;j++) {int v=row[Layout.RawIo[j].Offset]; if(v>1)warnings[j].Add(i,v);}
+            if(type==2) for(int j=0;j<warnings.Length;j++) {int v=row[rawIo[j].Offset]; if(v>1)warnings[j].Add(i,v);}
             if(period is null) {
                 if(type!=2 || state!=2 || !adjacent)edge=null;
                 else if(delta==1) { if(edge.HasValue){int d=seq-edge.Value; votes[d]=votes.GetValueOrDefault(d)+1;} edge=seq; }
             }
-            bool jump=type==state && type!=0 && (!adjacent||!Layout.Clock((long)sec-startTime,(long)seq-startSeq,period));
+            bool jump=type==state && type!=0 && (!adjacent||!Imts.Layout.Clock((long)sec-startTime,(long)seq-startSeq,period));
             if(type!=state||jump) {
                 Finish(i-1); if(jump)Report("FILE_DISCONTINUITY",i-1,i,$"nSeq {prevSeq} → {seq}；秒差 {delta}");
                 state=type;first=i;startSeq=seq;startTime=sec;
@@ -108,7 +149,7 @@ public sealed class LogCatalog {
             prevSeq=seq;prevTime=sec;
         }
         Finish(count);
-        for(int j=0;j<warnings.Length;j++) {var w=warnings[j];if(w.Count>0)Report("NON_BINARY_IO_VALUE",w.First,w.Last,$"{Layout.RawIo[j].Name}：{w.Count} 行；原值 {string.Join(", ",w.Values)}（不作为许可或请求）");}
+        for(int j=0;j<warnings.Length;j++) {var w=warnings[j];if(w.Count>0)Report("NON_BINARY_IO_VALUE",w.First,w.Last,$"{rawIo[j].Name}：{w.Count} 行；原值 {string.Join(", ",w.Values)}（不作为许可或请求）");}
         return votes;
     }
     sealed class RawWarning { public int First,Last,Count; public SortedSet<int> Values=[]; public void Add(int i,int v){if(Count++==0)First=i;Last=i;Values.Add(v);} }
@@ -138,7 +179,7 @@ public sealed class LogCatalog {
             if(!p.Valid) {p.Group=$"P{++empty:D4}";continue;}
             if(p.Snapshot){p.Group=$"S{++log:D4}";continue;}
             long prior=(long)p.StartSeq-1; bool barrier=barriers.Contains(p);
-            var candidates=barrier||!endpoints.TryGetValue(prior,out var list)?[]:list.Where(old=>(long)p.StartTime-old.EndTime is >=0 and <=1&&Layout.Clock((long)p.EndTime-old.OriginTime,(long)p.EndSeq-old.OriginSequence,Period)).ToArray();
+            var candidates=barrier||!endpoints.TryGetValue(prior,out var list)?[]:list.Where(old=>(long)p.StartTime-old.EndTime is >=0 and <=1&&Imts.Layout.Clock((long)p.EndTime-old.OriginTime,(long)p.EndSeq-old.OriginSequence,Period)).ToArray();
             if(candidates.Length==1) {
                 var previous=candidates[0]; endpoints[prior].Remove(previous);
                 p.Group=previous.Group;p.OriginTime=previous.OriginTime;p.OriginSequence=previous.OriginSequence;
@@ -152,4 +193,3 @@ public sealed class LogCatalog {
         }
     }
 }
-

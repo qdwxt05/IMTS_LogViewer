@@ -99,6 +99,10 @@
   <StackPanel Grid.Row="1" Margin="1,0,1,8">
    <DockPanel>
     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+     <Button x:Name="LayoutButton" Height="28" Padding="10,0" Margin="0,0,6,0" Click="OpenLayoutMenu" ToolTip="查看/切换日志布局，或从 CODESYS .project / .xml / .st 自动解析新变量" AutomationProperties.Name="日志布局">
+      <TextBlock x:Name="LayoutButtonText" Text="布局 自动 ▾" VerticalAlignment="Center"/>
+      <Button.ContextMenu><ContextMenu x:Name="LayoutContextMenu"/></Button.ContextMenu>
+     </Button>
      <Button x:Name="UpdateButton" Height="28" Padding="10,0" Margin="0,0,6,0" Click="CheckUpdates" ToolTip="检查 GitHub 最新版本" AutomationProperties.Name="检查更新">
       <StackPanel Orientation="Horizontal">
        <Ellipse x:Name="UpdateBadgeDot" Width="7" Height="7" Fill="{StaticResource Accent}" Margin="0,0,6,0" VerticalAlignment="Center" Visibility="Collapsed"/>
@@ -196,7 +200,7 @@
           </GroupStyle.ContainerStyle>
          </GroupStyle>
         </ListBox.GroupStyle>
-        <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Caption}" ToolTip="{Binding Signal.DisplayLabel}" TextTrimming="CharacterEllipsis" Padding="3,3" FontSize="12.5" FontFamily="Consolas, Microsoft YaHei UI"/></DataTemplate></ListBox.ItemTemplate>
+        <ListBox.ItemTemplate><DataTemplate><TextBlock Text="{Binding Caption}" ToolTip="{Binding Signal.ToolTipText}" TextTrimming="CharacterEllipsis" Padding="3,3" FontSize="12.5" FontFamily="Consolas, Microsoft YaHei UI"/></DataTemplate></ListBox.ItemTemplate>
        </ListBox>
       </DockPanel>
       <GridSplitter x:Name="DirectorySplitter" Grid.Row="2" Style="{StaticResource HorizontalGripSplitter}" Height="10" HorizontalAlignment="Stretch" VerticalAlignment="Center" ResizeDirection="Rows" ResizeBehavior="PreviousAndNext" ToolTip="拖动调整两个变量列表高度"/>

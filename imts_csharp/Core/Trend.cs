@@ -18,6 +18,7 @@ public record Signal(string Key,string Label,string Category,Field Field,short? 
         get {int p=Key.IndexOf("/slot",StringComparison.Ordinal);return p<0||p+6>=Key.Length||Key[p+6]!='/'?"":$" · 槽{Key[p+5]}";}
     }
     public string DisplayLabel=>DeviceId.HasValue?$"{ScopeLabel??Category} · {DisplayName}{SlotHint}":DisplayName;
+    public string ToolTipText=>string.IsNullOrWhiteSpace(Field.Comment)?DisplayLabel:$"{DisplayLabel}\nPLC 注释：{Field.Comment}";
     internal double Read(ReadOnlySpan<byte> row) {
         if(Slots is null)return Field.Read(row);
         double value=double.NaN;
@@ -159,10 +160,11 @@ public sealed partial class DataView {
             }
             if(prior is null||missing.Count>0){
                 if(previous!=p.Path){data=c.Verified(p.Path);previous=p.Path;}
-                var work=missing.ToArray();int offset=(p.First-1)*Layout.Size;
-                for(int i=0;i<p.Count;i++,offset+=Layout.Size) {
+                int rowSize=c.Layout.Size;
+                var work=missing.ToArray();int offset=(p.First-1)*rowSize;
+                for(int i=0;i<p.Count;i++,offset+=rowSize) {
                     if((i&1023)==0)token.ThrowIfCancellationRequested();
-                    var row=data.AsSpan(offset,Layout.Size);if(prior is null){sec[i]=Layout.Seconds(row);ms[i]=Layout.Millis(row);}
+                    var row=data.AsSpan(offset,rowSize);if(prior is null){sec[i]=Layout.Seconds(row);ms[i]=Layout.Millis(row);}
                     foreach(var (signal,a) in work){double value=signal.Read(row);a[i]=double.IsFinite(value)?value:double.NaN;}
                 }
             }

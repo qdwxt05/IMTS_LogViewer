@@ -186,6 +186,7 @@ static class Smoke {
         if(args[0]=="--mover-demo"){try{return MoverDemo(args[1],args[2],args[3],args.Length>4?args[4]:null);}finally{app.Shutdown();}}
         if(args[0]=="--update-demo"){try{return UpdateDemo(args[1],args.Length>2?args[2]:null);}finally{app.Shutdown();}}
         if(args[0]=="--ssh-workspace"){try{return SshWorkspace();}catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{app.Shutdown();}}
+        if(args[0]=="--layout-workspace"){try{return LayoutWorkspace(args.Length>1?args[1]:null);}catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{app.Shutdown();}}
         if(args[0]=="--ssh-demo"){try{return SshDemo(args[1],args[2],args[3]);}finally{app.Shutdown();}}
         if(args[0]=="--perf"){try{return Perf(args[1]);}finally{app.Shutdown();}}
         if(args[0]=="--instant-range"){try{return InstantRange();}finally{app.Shutdown();}}
@@ -831,6 +832,47 @@ static class Smoke {
             Console.WriteLine("PASS: SSH tab defaults, Logs open directory, expandable local Logs browser, quick open, and password-free config persistence");
             return 0;
         }finally{w.Close();dir.Delete(true);}
+    }
+    static int LayoutWorkspace(string? real1372Dir){
+        var tempDir=real1372Dir is null?Directory.CreateTempSubdirectory("imts-layout-ui-"):null;
+        var w=new MainWindow(null);
+        try{
+            string target=real1372Dir!;
+            if(tempDir is not null){
+                byte[] bin=new byte[16*1372];
+                uint sec0=(uint)(new DateTime(2026,12,6,2,0,0)-DateTime.UnixEpoch).TotalSeconds;
+                for(int r=0;r<16;r++){
+                    var span=bin.AsSpan(r*1372,1372);
+                    BinaryPrimitives.WriteUInt32LittleEndian(span,sec0);
+                    BinaryPrimitives.WriteUInt32LittleEndian(span[4..],(uint)(r*4));
+                    BinaryPrimitives.WriteInt32LittleEndian(span[8..],r+1);
+                    BinaryPrimitives.WriteInt16LittleEndian(span[14..],9); // line0_nLeftConnectState
+                    BinaryPrimitives.WriteInt16LittleEndian(span[144..],5); // line0_mover0_nMoverId
+                    BinaryPrimitives.WriteUInt16LittleEndian(span[156..],85); // line0_mover0_nLeftColliGap
+                    BinaryPrimitives.WriteSingleLittleEndian(span[184..],655.5f); // line0_mover0_fPrePos
+                }
+                target=Path.Combine(tempDir.FullName,"rec_0.txt");
+                File.WriteAllBytes(target,bin);
+            }
+            Check(((TextBlock)w.FindName("LayoutButtonText")).Text=="布局 自动 ▾","layout button starts in auto mode");
+            Wait((Task)Method("Load").Invoke(w,[target,null])!);
+            Check(((TextBlock)w.FindName("LayoutButtonText")).Text=="布局 1372B ▾","layout button updates to detected 1372B");
+            var dirSignals=(Signal[])Field("directory").GetValue(w)!;
+            Check(dirSignals.Any(s=>s.Key=="line0_nLeftConnectState"),"1372B line connect state exposed in directory");
+            Check(dirSignals.Any(s=>s.DisplayName=="nLeftColliGap"),"1372B mover collision gap exposed in directory");
+            ((RadioButton)w.FindName("GroupNav")).IsChecked=true;
+            var picker=(ComboBox)w.FindName("InspectionPicker");
+            picker.SelectedItem="线体0-动子数据";
+            Wait((Task)Method("LoadInspection").Invoke(w,null)!);
+            var batch=(ComboBox)w.FindName("InspectionBatchFieldPicker");
+            var batchItems=batch.Items.Cast<string>().ToArray();
+            Check(batchItems.Contains("nLeftColliGap")&&batchItems.Contains("nLeftMoveId"),"inspection batch field picker dynamically includes 1372B mover fields");
+            var dlg=new LayoutImportDialog(w,target);
+            try{dlg.Measure(new Size(860,710));dlg.Arrange(new Rect(0,0,860,710));dlg.UpdateLayout();}
+            finally{dlg.Close();}
+            Console.WriteLine($"PASS: desktop 1372B workspace, dynamic batch fields and LayoutImportDialog ({dirSignals.Length} signals)");
+            return 0;
+        }finally{w.Close();tempDir?.Delete(true);}
     }
     static int SshDemo(string logsPath,string downloadingPng,string fallbackPng){
         var w=new MainWindow(null);

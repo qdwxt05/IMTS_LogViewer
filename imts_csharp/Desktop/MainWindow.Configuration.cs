@@ -45,14 +45,14 @@ public partial class MainWindow {
         if(root.TryGetProperty("schema",out var schema)&&schema.GetInt32()==1)return ReadLegacy(root.GetProperty("display"));
         var state=root.Deserialize<DisplayConfig>(ConfigJson);
         if(state is null||state.Version!=2||state.Panels is not {Length:>=1 and <=MaxPanels}||state.Panels.Any(p=>p is null||string.IsNullOrWhiteSpace(p.Name)||p.Channels is null||p.Channels.Any(c=>c is null||string.IsNullOrWhiteSpace(c.Key))))throw new InvalidDataException("不支持的显示配置格式。");
-        return (state,state.Panels.Sum(p=>p.Channels.Count(c=>SignalDirectory.Resolve(c.Key) is null)));
+        return (state,state.Panels.Sum(p=>p.Channels.Count(c=>SignalDirectory.ResolveAny(c.Key) is null)));
     }
     static (DisplayConfig State,int Ignored) ReadLegacy(JsonElement display){
         var result=new List<SavedPanel>();int ignored=0,target=0;
         int active=display.TryGetProperty("active_panel",out var a)&&a.TryGetInt32(out int id)?id:-1;
         bool custom=display.GetProperty("custom").GetBoolean();
         var legacyPanels=display.GetProperty("panels").EnumerateArray().ToArray();
-        SavedSignal Translate(string key,string? color,bool shown){var signal=SignalDirectory.Resolve(key);if(signal is null)ignored++;return new(signal?.Key??key,ValidColor(color),shown);}
+        SavedSignal Translate(string key,string? color,bool shown){var signal=SignalDirectory.ResolveAny(key);if(signal is null)ignored++;return new(signal?.Key??key,ValidColor(color),shown);}
         if(custom){
             foreach(var p in legacyPanels.Take(MaxPanels)){
                 bool shown=p.GetProperty("shown").GetBoolean();
@@ -85,7 +85,7 @@ public partial class MainWindow {
             // Rename the old stock panels, never a user-defined panel title or its saved channels.
             string name=line is not null&&LineGroup(saved.Name)==line?line:saved.Name;
             var panel=new MonitorPanel(name,group);
-            foreach(var m in saved.Channels)if(SignalDirectory.Resolve(m.Key) is {} s&&panel.Add(s)){
+            foreach(var m in saved.Channels)if(SignalDirectory.ResolveAny(m.Key,catalog?.Layout) is {} s&&panel.Add(s)){
                 panel.Items[^1].Shown=m.Shown;panel.Items[^1].SetColor(ValidColor(m.Color));
             }
             return panel;

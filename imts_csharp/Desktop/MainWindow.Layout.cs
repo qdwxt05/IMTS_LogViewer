@@ -51,7 +51,7 @@ public partial class MainWindow {
         if(group)_=LoadInspection();else if(inspectionRead is not null)CancelInspection();
         if(ssh)_=RefreshLocalLogsAsync();
     }
-    void SetOverview(LogCatalog data){Segments.ItemsSource=data.Pieces.Select(p=>new SegmentRow(p)).ToArray();Diagnostics.ItemsSource=data.Issues;OverviewSummary.Text=$"{data.FileCount} 个日志文件 · {data.Pieces.Count(p=>p.Valid)} 个有效片段 · {data.Pieces.Where(p=>p.Valid).Sum(p=>(long)p.Count):N0} 个有效样本 · {data.Issues.Count} 条诊断";}
+    void SetOverview(LogCatalog data){Segments.ItemsSource=data.Pieces.Select(p=>new SegmentRow(p)).ToArray();Diagnostics.ItemsSource=data.Issues;OverviewSummary.Text=$"布局 {data.Layout.Name}（{data.Layout.Size} B · {data.Layout.Fields.Length} 字段） · {data.FileCount} 个日志文件 · {data.Pieces.Count(p=>p.Valid)} 个有效片段 · {data.Pieces.Where(p=>p.Valid).Sum(p=>(long)p.Count):N0} 个有效样本 · {data.Issues.Count} 条诊断";}
     void OpenSegment(object s,MouseButtonEventArgs e){
         if(catalog is null||Segments.SelectedItem is not SegmentRow{Piece:{Valid:true} p})return;
         if(e.OriginalSource is not DependencyObject origin||ItemsControl.ContainerFromElement(Segments,origin) is not DataGridRow)return;
@@ -63,6 +63,71 @@ public partial class MainWindow {
     void OpenConfigMenu(object s,RoutedEventArgs e){
         if(s is not Button{ContextMenu:{} menu} button)return;
         menu.PlacementTarget=button;menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;menu.IsOpen=true;
+    }
+    void UpdateLayoutIndicator(){
+        if(LayoutButtonText is null||LayoutButton is null)return;
+        if(catalog is not null){
+            var l=catalog.Layout;
+            LayoutButtonText.Text=$"布局 {l.Size}B{(catalog.LayoutAutoDetected?"":"*")} ▾";
+            LayoutButton.ToolTip=$"当前布局：{l.Name}（{l.Size} B · {l.Fields.Length} 字段 · 来源：{l.SourceKind} · {(catalog.LayoutAutoDetected?"自动识别":"手动指定")}）\n点击切换布局，或从 CODESYS .project / .xml / .st 自动导入新变量";
+        }else{
+            LayoutButtonText.Text=manualLayout is not null?$"布局 {manualLayout.Size}B* ▾":"布局 自动 ▾";
+            LayoutButton.ToolTip="查看/切换日志布局，或从 CODESYS .project / .xml / .st 自动解析新变量";
+        }
+    }
+    void OpenLayoutMenu(object s,RoutedEventArgs e){
+        if(s is not Button{ContextMenu:{} menu} button)return;
+        menu.Items.Clear();
+        var autoItem=new MenuItem{Header="自动识别布局（推荐）",IsCheckable=true,IsChecked=manualLayout is null};
+        autoItem.Click+=async (_,_)=>{manualLayout=null;UpdateLayoutIndicator();if(path is not null)await Load(path,ParseCurrentManualPeriod());};
+        menu.Items.Add(autoItem);
+        menu.Items.Add(new Separator());
+
+        var available=LayoutRegistry.GetAvailableLayouts(path);
+        foreach(var layout in available){
+            bool active=catalog is not null&&catalog.Layout.Id==layout.Id&&catalog.Layout.Size==layout.Size&&string.Equals(catalog.Layout.SourcePath,layout.SourcePath,StringComparison.OrdinalIgnoreCase);
+            var item=new MenuItem{
+                Header=$"[{layout.SourceKind}] {layout.Name}  ({layout.Size} B · {layout.Fields.Length} 字段)",
+                IsCheckable=true,
+                IsChecked=active,
+                ToolTip=layout.OriginInfo??layout.SourcePath
+            };
+            var chosen=layout;
+            item.Click+=async (_,_)=>{
+                manualLayout=chosen;
+                UpdateLayoutIndicator();
+                if(path is not null)await LoadWithLayout(path,ParseCurrentManualPeriod(),chosen,keepManualLayout:true);
+            };
+            menu.Items.Add(item);
+        }
+
+        menu.Items.Add(new Separator());
+        var importItem=new MenuItem{Header="从 PLC 工程 / 源码自动导入布局… (.project / .xml / .st)"};
+        importItem.Click+=(_,_)=>OpenLayoutImportDialog();
+        menu.Items.Add(importItem);
+
+        var openDirItem=new MenuItem{Header="打开布局目录 (layouts)…"};
+        openDirItem.Click+=(_,_)=>{
+            try{string dir=LayoutRegistry.ResolveWritableLayoutsDirectory();OpenInExplorer(dir,selectItem:false);}
+            catch(Exception ex){Status.Text=$"无法打开布局目录：{ex.Message}";}
+        };
+        menu.Items.Add(openDirItem);
+
+        menu.PlacementTarget=button;menu.Placement=System.Windows.Controls.Primitives.PlacementMode.Bottom;menu.IsOpen=true;
+    }
+    int? ParseCurrentManualPeriod()=>int.TryParse(PeriodInput?.Text,out int p)&&p is >=1 and <=1000?p:null;
+    async void OpenLayoutImportDialog(string? initialSourcePath=null,string? introHint=null){
+        if(busy)return;
+        var dialog=new LayoutImportDialog(this,path,initialSourcePath,introHint);
+        if(dialog.ShowDialog()==true&&dialog.SavedLayout is {} saved){
+            manualLayout=saved;
+            UpdateLayoutIndicator();
+            Status.Text=$"已保存布局：{saved.Name}（{saved.Size} B · {saved.Fields.Length} 字段）";
+            if(path is not null){
+                if(SshNav.IsChecked==true)TrendNav.IsChecked=true;
+                await LoadWithLayout(path,ParseCurrentManualPeriod(),saved,keepManualLayout:true);
+            }
+        }
     }
     void OpenTotalMenu(object s,RoutedEventArgs e){
         if(s is not Button{ContextMenu:{} menu} button)return;
