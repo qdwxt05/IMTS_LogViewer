@@ -580,7 +580,7 @@ with codecs.open(OUTPUT_PATH, "w", "utf-8") as f:
 
     static void ParseConstantsBlock(string body, string gvlName, Dictionary<string, long> constants) {
         var pending = new List<(string Name, string Expr)>();
-        foreach (string rawLine in body.Split('\n')) {
+        foreach (string rawLine in body.Replace("\r", "").Split('\n')) {
             string line = StripLineComments(rawLine).Trim();
             if (line.Length == 0) continue;
             var m = Regex.Match(line, @"^([A-Za-z_]\w*)\s*:\s*[A-Za-z_]\w*\s*:=\s*([^;]+);?", RegexOptions.CultureInvariant);

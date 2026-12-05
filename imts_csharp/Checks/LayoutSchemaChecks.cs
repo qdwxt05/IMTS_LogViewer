@@ -152,6 +152,7 @@ END_TYPE
 """;
 
     static string BuildSample1176St() => Sample1203St
+        .Replace("\r\n", "\n")
         .Replace("    nLeftConnectState   :INT;    // 12.03 左连接状态\n", "")
         .Replace("    nRightConnectState  :INT;    // 12.03 右连接状态\n", "")
         .Replace("    nReserve_1          :INT;\n", "")
