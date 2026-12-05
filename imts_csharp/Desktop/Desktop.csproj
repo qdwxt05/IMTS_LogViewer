@@ -5,7 +5,7 @@
     <TargetFramework>net8.0-windows</TargetFramework>
     <OutputType>WinExe</OutputType>
     <StartupObject>Imts.Desktop.DesktopEntry</StartupObject>
-    <Version>2.1.2</Version>
+    <Version>2.1.3</Version>
     <Product>IMTS 磁驱日志分析器</Product>
     <AssemblyName>IMTS.LogWorkbench</AssemblyName>
     <UseWPF>true</UseWPF>
@@ -16,8 +16,10 @@
     <Using Remove="System.Windows.Forms"/>
     <Using Remove="System.Drawing"/>
     <Resource Include="../../1.ico" Link="1.ico"/>
-    <None Include="../更新日志.md" Link="更新日志.md" CopyToPublishDirectory="Always"/>
-    <None Include="../使用说明.md" Link="使用说明.md" CopyToPublishDirectory="Always"/>
+    <None Include="../更新日志.md" Link="更新日志.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always"/>
+    <None Include="../使用说明.md" Link="使用说明.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always"/>
+    <EmbeddedResource Include="../更新日志.md" LogicalName="Imts.Desktop.Docs.更新日志.md"/>
+    <EmbeddedResource Include="../使用说明.md" LogicalName="Imts.Desktop.Docs.使用说明.md"/>
     <ProjectReference Include="../Core/Core.csproj"/>
   </ItemGroup>
 </Project>

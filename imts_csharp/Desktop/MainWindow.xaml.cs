@@ -46,6 +46,7 @@ public partial class MainWindow:Window {
     (DataView? View,double Cursor,double Passive,int Active,int Cells) detailCache;
     readonly Dictionary<MonitorPanel,ListBox> memberLists=[];
     readonly Dictionary<MonitorPanel,GroupCheckBox> groupChecks=[];
+    MarkdownPreviewWindow? docsWindow;
     record Change(string Time,string Name,string Value,long X);
     int? SelectedPiece=>(SourcePicker.SelectedItem as SourceOption)?.PieceId;
     string? SelectedSegment=>(SourcePicker.SelectedItem as SourceOption)?.Segment;
@@ -74,6 +75,11 @@ public partial class MainWindow:Window {
         Plot.RulerRequested+=n=>(n==1?Ruler1Selector:Ruler2Selector).IsChecked=true;
         InspectionPlot.RulerRequested+=n=>(n==1?InspectionRuler1:InspectionRuler2).IsChecked=true;
         PreviewKeyDown+=(_,e)=>{
+            if(e.Key==Key.F1&&Keyboard.Modifiers==ModifierKeys.None){
+                OpenBuiltInDoc(MarkdownPreviewWindow.BuiltInDoc.Help);
+                e.Handled=true;
+                return;
+            }
             if(e.Key!=Key.F||Keyboard.Modifiers!=ModifierKeys.Control||OverviewNav.IsChecked==true)return;
             if(SshNav.IsChecked==true){SshLocalFilterBox.Focus();SshLocalFilterBox.SelectAll();}
             else if(Inspecting){var picker=InspectionDeviceRow.IsVisible?InspectionChartPicker:InspectionPicker;picker.Focus();picker.IsDropDownOpen=true;}
@@ -142,6 +148,19 @@ public partial class MainWindow:Window {
         bool pinned=PinRulersButton?.IsChecked==true;
         range?.SetPinRulers(pinned);
         inspectionRange?.SetPinRulers(pinned);
+    }
+    void OpenChangelog(object s,RoutedEventArgs e)=>OpenBuiltInDoc(MarkdownPreviewWindow.BuiltInDoc.Changelog);
+    void OpenHelp(object s,RoutedEventArgs e)=>OpenBuiltInDoc(MarkdownPreviewWindow.BuiltInDoc.Help);
+    internal void OpenBuiltInDoc(MarkdownPreviewWindow.BuiltInDoc doc){
+        if(docsWindow is {IsLoaded:true}){
+            docsWindow.ShowDocument(doc);
+            if(docsWindow.WindowState==WindowState.Minimized)docsWindow.WindowState=WindowState.Normal;
+            docsWindow.Activate();
+            return;
+        }
+        docsWindow=new MarkdownPreviewWindow(this,doc);
+        docsWindow.Closed+=(_,_)=>docsWindow=null;
+        docsWindow.Show();
     }
     internal Task LoadStartupInput(string input)=>Load(input);
     async void OpenFolder(object s,RoutedEventArgs e){

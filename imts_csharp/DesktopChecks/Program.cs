@@ -187,6 +187,8 @@ static class Smoke {
         if(args[0]=="--update-demo"){try{return UpdateDemo(args[1],args.Length>2?args[2]:null);}finally{app.Shutdown();}}
         if(args[0]=="--ssh-workspace"){try{return SshWorkspace();}catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{app.Shutdown();}}
         if(args[0]=="--layout-workspace"){try{return LayoutWorkspace(args.Length>1?args[1]:null);}catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{app.Shutdown();}}
+        if(args[0]=="--docs-preview"){try{return DocsPreview();}catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{app.Shutdown();}}
+        if(args[0]=="--docs-demo"){try{return DocsDemo(args[1],args[2],args[3]);}catch(Exception e){Console.Error.WriteLine(e);return 1;}finally{app.Shutdown();}}
         if(args[0]=="--ssh-demo"){try{return SshDemo(args[1],args[2],args[3]);}finally{app.Shutdown();}}
         if(args[0]=="--perf"){try{return Perf(args[1]);}finally{app.Shutdown();}}
         if(args[0]=="--instant-range"){try{return InstantRange();}finally{app.Shutdown();}}
@@ -979,6 +981,160 @@ static class Smoke {
             Console.WriteLine($"WPF demo {width}x{height}: {string.Join(", ",best.Shown.Select(x=>x.Signal.DisplayName))}; {view.Time(range.Lo,true)} – {view.Time(range.Hi,true)}");
             return 0;
         }finally{w.Close();}
+    }
+    static int DocsDemo(string mainPng,string helpPng,string changelogPng){
+        static void SaveVisual(FrameworkElement root,Brush bgBrush,int width,int height,string outPath,int? cropHeight=null){
+            var bmp=new RenderTargetBitmap(width,height,96,96,PixelFormats.Pbgra32);
+            bmp.Render(root);
+            int finalH=cropHeight??height;
+            var dv=new DrawingVisual();
+            using(var dc=dv.RenderOpen()){
+                dc.DrawRectangle(bgBrush,null,new Rect(0,0,width,finalH));
+                dc.DrawImage(bmp,new Rect(0,0,width,height));
+            }
+            var flat=new RenderTargetBitmap(width,finalH,96,96,PixelFormats.Pbgra32);
+            flat.Render(dv);
+            var enc=new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(flat));
+            using var f=File.Create(outPath);
+            enc.Save(f);
+            Console.WriteLine($"PASS: rendered {outPath} ({width}x{finalH})");
+        }
+        static void FlushRender(Window w){
+            w.UpdateLayout();
+            var frame=new DispatcherFrame();
+            w.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle,new Action(()=>frame.Continue=false));
+            Dispatcher.PushFrame(frame);
+            w.UpdateLayout();
+        }
+
+        var main=new MainWindow(null){Width=1280,Height=760};
+        try{
+            main.Show();
+            FlushRender(main);
+            var root=(FrameworkElement)main.Content;
+            int rw=Math.Max(1,(int)Math.Ceiling(root.ActualWidth+24));
+            int rh=Math.Max(1,(int)Math.Ceiling(root.ActualHeight+8));
+            var dv=new DrawingVisual();
+            using(var dc=dv.RenderOpen()){
+                dc.DrawRectangle(main.Background,null,new Rect(0,0,rw,155));
+                dc.PushTransform(new TranslateTransform(12,8));
+                var vb=new VisualBrush(root){Stretch=Stretch.None,AlignmentX=AlignmentX.Left,AlignmentY=AlignmentY.Top};
+                dc.DrawRectangle(vb,null,new Rect(-12,-8,rw,rh));
+                dc.Pop();
+            }
+            var flat=new RenderTargetBitmap(rw,155,96,96,PixelFormats.Pbgra32);
+            flat.Render(dv);
+            var enc=new PngBitmapEncoder();
+            enc.Frames.Add(BitmapFrame.Create(flat));
+            using var f=File.Create(mainPng);
+            enc.Save(f);
+            Console.WriteLine($"PASS: rendered {mainPng} ({rw}x155)");
+        }finally{main.Close();}
+
+        var help=new MarkdownPreviewWindow(null,MarkdownPreviewWindow.BuiltInDoc.Help){Width=1020,Height=740};
+        try{
+            help.Show();
+            FlushRender(help);
+            var root=(FrameworkElement)help.Content;
+            int rw=Math.Max(1,(int)Math.Ceiling(root.ActualWidth));
+            int rh=Math.Max(1,(int)Math.Ceiling(root.ActualHeight));
+            SaveVisual(root,help.Background,rw,rh,helpPng);
+        }finally{help.Close();}
+
+        var log=new MarkdownPreviewWindow(null,MarkdownPreviewWindow.BuiltInDoc.Changelog){Width=1020,Height=740};
+        try{
+            log.Show();
+            FlushRender(log);
+            var box=FindVisualChild<TextBox>(log);
+            if(box is not null)box.Text="V2.1.2";
+            else log.Search("V2.1.2");
+            FlushRender(log);
+            var root=(FrameworkElement)log.Content;
+            int rw=Math.Max(1,(int)Math.Ceiling(root.ActualWidth));
+            int rh=Math.Max(1,(int)Math.Ceiling(root.ActualHeight));
+            SaveVisual(root,log.Background,rw,rh,changelogPng);
+        }finally{log.Close();}
+        return 0;
+    }
+    static T? FindVisualChild<T>(DependencyObject parent) where T:DependencyObject{
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(parent);i++){
+            var child=VisualTreeHelper.GetChild(parent,i);
+            if(child is T match)return match;
+            var nested=FindVisualChild<T>(child);
+            if(nested is not null)return nested;
+        }
+        return null;
+    }
+    static int DocsPreview(){
+        var main=new MainWindow(null);
+        try{
+            Check(main.FindName("ChangelogButton") is Button,"main window exposes ChangelogButton in top-right bar");
+            Check(main.FindName("HelpButton") is Button,"main window exposes HelpButton in top-right bar");
+        }finally{main.Close();}
+
+        var helpEmbedded=MarkdownPreviewWindow.ReadEmbeddedDocument("使用说明.md");
+        var logEmbedded=MarkdownPreviewWindow.ReadEmbeddedDocument("更新日志.md");
+        Check(!string.IsNullOrWhiteSpace(helpEmbedded),"embedded 使用说明.md present");
+        Check(!string.IsNullOrWhiteSpace(logEmbedded),"embedded 更新日志.md present");
+
+        var helpPath=MarkdownPreviewWindow.ResolveDocumentPath("使用说明.md");
+        var logPath=MarkdownPreviewWindow.ResolveDocumentPath("更新日志.md");
+        Check(helpPath is not null&&File.Exists(helpPath),"resolve 使用说明.md");
+        Check(logPath is not null&&File.Exists(logPath),"resolve 更新日志.md");
+        Check(helpEmbedded==File.ReadAllText(helpPath!,System.Text.Encoding.UTF8),"embedded help matches source file");
+        Check(logEmbedded==File.ReadAllText(logPath!,System.Text.Encoding.UTF8),"embedded changelog matches source file");
+        var helpInfo=new FileInfo(helpPath!);
+        var logInfo=new FileInfo(logPath!);
+        var helpStamp=helpInfo.LastWriteTimeUtc;
+        var helpLen=helpInfo.Length;
+        var logStamp=logInfo.LastWriteTimeUtc;
+        var logLen=logInfo.Length;
+
+        var preview=new MarkdownPreviewWindow(null,MarkdownPreviewWindow.BuiltInDoc.Help);
+        try{
+            preview.Show();
+            preview.UpdateLayout();
+            Check(!preview.Title.Contains("只读",StringComparison.Ordinal),"title hides read-only wording");
+            Check(AllVisualText(preview).All(t=>!t.Contains("只读预览",StringComparison.Ordinal)&&!t.Contains("只读源文件",StringComparison.Ordinal)),"UI hides read-only badge and file paths");
+            Check(preview.CurrentDoc==MarkdownPreviewWindow.BuiltInDoc.Help,"initial doc is Help");
+            Check(preview.HeadingCount>=20,$"help headings parsed ({preview.HeadingCount})");
+            Check(preview.CurrentDocument is not null,"help FlowDocument created");
+            Check(preview.CurrentDocument!.Blocks.OfType<System.Windows.Documents.Table>().Any(),"help markdown renders GFM tables");
+            Check(preview.CurrentDocument!.Blocks.OfType<System.Windows.Documents.List>().Any(),"help markdown renders nested lists");
+            int helpHits=preview.Search("标尺停靠");
+            Check(helpHits>=1&&preview.SearchMatchCount==helpHits,$"help search hits ({helpHits})");
+
+            preview.ShowDocument(MarkdownPreviewWindow.BuiltInDoc.Changelog);
+            preview.UpdateLayout();
+            Check(preview.CurrentDoc==MarkdownPreviewWindow.BuiltInDoc.Changelog,"switched doc is Changelog");
+            Check(preview.HeadingCount>=30,$"changelog headings parsed ({preview.HeadingCount})");
+            int logHits=preview.Search("V2.1.2");
+            Check(logHits>=1&&preview.SearchMatchCount==logHits,$"changelog search hits ({logHits})");
+            int log213Hits=preview.Search("V2.1.3");
+            Check(log213Hits>=1&&preview.SearchMatchCount==log213Hits,$"changelog V2.1.3 hits ({log213Hits})");
+
+            var loadMd=typeof(MarkdownPreviewWindow).GetMethod("LoadMarkdownForPreview",BindingFlags.Instance|BindingFlags.NonPublic)!;
+            loadMd.Invoke(preview,["# 未找到 `不存在的文档.md`\n\n未能定位文档。"]);
+            preview.UpdateLayout();
+            Check(preview.HeadingCount==1&&preview.Search("未能定位")>=1,"fallback markdown renders cleanly");
+        }finally{
+            preview.Close();
+        }
+
+        helpInfo.Refresh();
+        logInfo.Refresh();
+        Check(helpInfo.LastWriteTimeUtc==helpStamp&&helpInfo.Length==helpLen,"使用说明.md remains untouched");
+        Check(logInfo.LastWriteTimeUtc==logStamp&&logInfo.Length==logLen,"更新日志.md remains untouched");
+        Console.WriteLine("PASS: embedded docs, hidden read-only wording/paths, markdown tables/lists/headings, search, fallback");
+        return 0;
+    }
+    static IEnumerable<string> AllVisualText(DependencyObject root){
+        if(root is TextBlock tb&&!string.IsNullOrEmpty(tb.Text))yield return tb.Text;
+        for(int i=0;i<VisualTreeHelper.GetChildrenCount(root);i++){
+            foreach(var nested in AllVisualText(VisualTreeHelper.GetChild(root,i)))
+                yield return nested;
+        }
     }
     static int Perf(string path){
         var watch=System.Diagnostics.Stopwatch.StartNew();
